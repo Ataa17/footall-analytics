@@ -1,0 +1,56 @@
+# config.yaml - every threshold and colour for footall-analytics.
+# Times are in SECONDS (converted to frames using the clip's own fps), so
+# clips at 25 and 50 fps behave the same.
+
+# CUDA device index. There is no CPU fallback: if this device is not
+# available the pipeline stops and says why.
+device: 0
+
+paths:
+  data_dir: data
+  output_dir: outputs
+
+# --- Stage 1: detection (GPU, runs once per clip, cached) ----------------
+detect:
+  # Stock YOLO for now (COCO 'person'). Swap for a football-fine-tuned model
+  # later and update `classes` accordingly.
+  model: yolo11m.pt
+  imgsz: 1280
+  half: true          # FP16
+  conf: 0.25          # confidence threshold
+  iou: 0.7            # NMS IoU
+  classes: [0]        # COCO class ids to keep (0 = person)
+  max_det: 300
+
+# --- Stage 2: tracking (CPU, BoT-SORT over cached detections) ------------
+track:
+  # BoT-SORT thresholds (ultralytics defaults, exposed here).
+  track_high_thresh: 0.25
+  track_low_thresh: 0.10
+  new_track_thresh: 0.25
+  match_thresh: 0.80
+  fuse_score: true
+  # Camera-motion compensation, because the broadcast camera pans.
+  gmc_method: sparseOptFlow
+  proximity_thresh: 0.50
+  appearance_thresh: 0.25
+  with_reid: false
+  # Times in seconds (converted to frames with the clip fps):
+  track_buffer_seconds: 1.0    # how long a lost track is kept alive
+  min_track_seconds: 0.30      # drop tracks shorter than this
+
+# --- Stage 3: render -----------------------------------------------------
+render:
+  ellipse:
+    # Drawn under the player: centred on the bottom-centre of the box.
+    width_scale: 1.0     # horizontal axis = width_scale * box_width / 2
+    height_ratio: 0.35   # vertical axis = height_ratio * (box_width / 2)
+    start_angle: -45
+    end_angle: 235
+    thickness: 2
+  default_color_bgr: [0, 215, 255]   # amber; team colours arrive in M2
+  draw_track_id: false
+  encoder: h264_nvenc
+  nvenc_preset: p5        # p1 fastest .. p7 slowest/best
+  nvenc_cq: 23            # constant quality (lower = better)
+  fps: null               # null = use the source fps
