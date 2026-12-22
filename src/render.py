@@ -1,0 +1,99 @@
+"""Stage 3: render.
+
+Rereads the original video, draws a team-colour-ready ellipse under each
+tracked player (centred on the bottom-centre of the box), and encodes the
+result with FFmpeg + NVENC. Teams are flat-coloured until milestone 2.
+"""
+
+from __future__ import annotations
+
+import os
+import shutil
+import subprocess
+from typing import Any
+
+import cv2
+import numpy as np
+import pandas as pd
+
+from .video import probe
+
+
+def _ffmpeg_bin() -> str:
+    return os.environ.get("FFMPEG_BINARY") or shutil.which("ffmpeg") or "ffmpeg"
+
+
+def _draw_ellipse(frame: np.ndarray, box, ecfg: dict[str, Any], color) -> None:
+    x1, y1, x2, y2 = box
+    width = x2 - x1
+    cx = int(round((x1 + x2) / 2))
+    cy = int(round(y2))
+    ax = max(1, int(round(width / 2 * ecfg["width_scale"])))
+    ay = max(1, int(round(width / 2 * ecfg["height_ratio"])))
+    cv2.ellipse(frame, (cx, cy), (ax, ay), 0.0,
+                ecfg["start_angle"], ecfg["end_angle"], color,
+                thickness=ecfg["thickness"], lineType=cv2.LINE_AA)
+
+
+def run_render(video_path: str, tracks: pd.DataFrame, cfg: dict[str, Any],
+               out_path: str) -> str:
+    """Draw overlays and encode to `out_path` with NVENC. Returns out_path."""
+    info = probe(video_path)
+    rcfg = cfg["render"]
+    ecfg = rcfg["ellipse"]
+    color = tuple(int(c) for c in rcfg["default_color_bgr"])
+    fps = rcfg["fps"] or info.fps
+
+    by_frame = {f: g for f, g in tracks.groupby("frame")} if len(tracks) else {}
+
+    os.makedirs(os.path.dirname(out_path), exist_ok=True)
+    ffmpeg = _ffmpeg_bin()
+    cmd = [
+        ffmpeg, "-y", "-loglevel", "error",
+        "-f", "rawvideo", "-pix_fmt", "bgr24",
+        "-s", f"{info.width}x{info.height}", "-r", f"{fps}",
+        "-i", "-", "-an",
+        "-c:v", rcfg["encoder"],
+        "-preset", str(rcfg["nvenc_preset"]),
+        "-cq", str(rcfg["nvenc_cq"]),
+        "-pix_fmt", "yuv420p",
+        out_path,
+    ]
+    print(f"[render] encoding -> {out_path} ({rcfg['encoder']} preset "
+          f"{rcfg['nvenc_preset']} cq {rcfg['nvenc_cq']})")
+    proc = subprocess.Popen(cmd, stdin=subprocess.PIPE, stderr=subprocess.PIPE)
+
+    cap = cv2.VideoCapture(video_path)
+    if not cap.isOpened():
+        raise FileNotFoundError(f"Could not open video: {video_path}")
+
+    try:
+        frame_idx = 0
+        while True:
+            ok, frame = cap.read()
+            if not ok:
+                break
+            g = by_frame.get(frame_idx)
+            if g is not None:
+                for row in g.itertuples(index=False):
+                    _draw_ellipse(frame, (row.x1, row.y1, row.x2, row.y2),
+                                  ecfg, color)
+                    if rcfg.get("draw_track_id"):
+                        cv2.putText(frame, str(int(row.track_id)),
+                                    (int(row.x1), int(row.y1) - 4),
+                                    cv2.FONT_HERSHEY_SIMPLEX, 0.5, color, 1,
+                                    cv2.LINE_AA)
+            proc.stdin.write(frame.tobytes())
+            frame_idx += 1
+    finally:
+        cap.release()
+        if proc.stdin:
+            proc.stdin.close()
+        _, err = proc.communicate()
+        if proc.returncode != 0:
+            raise RuntimeError(
+                f"FFmpeg/NVENC encode failed (exit {proc.returncode}):\n"
+                f"{err.decode(errors='replace')}")
+
+    print(f"[render] wrote {frame_idx} frames -> {out_path}")
+    return out_path
