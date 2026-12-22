@@ -1,0 +1,59 @@
+# --- Project data (never commit footage, datasets, weights or renders) ---
+data/
+models/
+outputs/
+
+# --- Model weights ---
+*.pt
+*.pth
+*.onnx
+*.engine
+*.trt
+*.weights
+*.bin
+*.safetensors
+
+# --- Video / media files ---
+*.mp4
+*.mov
+*.avi
+*.mkv
+*.webm
+*.flv
+*.wmv
+*.m4v
+*.gif
+
+# --- Python virtual environments ---
+.venv/
+venv/
+env/
+ENV/
+.env
+.virtualenv/
+
+# --- Python caches / build artifacts ---
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.eggs/
+build/
+dist/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.ipynb_checkpoints/
+
+# --- Editor / OS cruft ---
+.vscode/
+.idea/
+*.swp
+Thumbs.db
+desktop.ini
+.DS_Store
+
+# --- Logs / scratch ---
+*.log
+tmp/
+scratch/
