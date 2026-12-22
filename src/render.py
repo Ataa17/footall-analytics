@@ -23,6 +23,25 @@ def _ffmpeg_bin() -> str:
     return os.environ.get("FFMPEG_BINARY") or shutil.which("ffmpeg") or "ffmpeg"
 
 
+def track_colors(teams: pd.DataFrame | None, cfg: dict[str, Any]) -> dict[int, tuple]:
+    """Map track_id -> BGR draw colour from the team assignment."""
+    if teams is None or not len(teams):
+        return {}
+    tcfg = cfg["teams"]
+    kit_color = {k["name"]: tuple(int(c) for c in k["draw_bgr"]) for k in tcfg["kits"]}
+    ref_c = tuple(int(c) for c in tcfg["referee_draw_bgr"])
+    other_c = tuple(int(c) for c in tcfg["other_draw_bgr"])
+    out = {}
+    for r in teams.itertuples(index=False):
+        if r.role == "referee":
+            out[int(r.track_id)] = ref_c
+        elif r.team in kit_color:
+            out[int(r.track_id)] = kit_color[r.team]
+        else:
+            out[int(r.track_id)] = other_c
+    return out
+
+
 def _draw_ellipse(frame: np.ndarray, box, ecfg: dict[str, Any], color) -> None:
     x1, y1, x2, y2 = box
     width = x2 - x1
@@ -36,12 +55,13 @@ def _draw_ellipse(frame: np.ndarray, box, ecfg: dict[str, Any], color) -> None:
 
 
 def run_render(video_path: str, tracks: pd.DataFrame, cfg: dict[str, Any],
-               out_path: str) -> str:
+               out_path: str, teams: pd.DataFrame | None = None) -> str:
     """Draw overlays and encode to `out_path` with NVENC. Returns out_path."""
     info = probe(video_path)
     rcfg = cfg["render"]
     ecfg = rcfg["ellipse"]
-    color = tuple(int(c) for c in rcfg["default_color_bgr"])
+    default_color = tuple(int(c) for c in rcfg["default_color_bgr"])
+    colors = track_colors(teams, cfg)
     fps = rcfg["fps"] or info.fps
 
     by_frame = {f: g for f, g in tracks.groupby("frame")} if len(tracks) else {}
@@ -76,6 +96,7 @@ def run_render(video_path: str, tracks: pd.DataFrame, cfg: dict[str, Any],
             g = by_frame.get(frame_idx)
             if g is not None:
                 for row in g.itertuples(index=False):
+                    color = colors.get(int(row.track_id), default_color)
                     _draw_ellipse(frame, (row.x1, row.y1, row.x2, row.y2),
                                   ecfg, color)
                     if rcfg.get("draw_track_id"):

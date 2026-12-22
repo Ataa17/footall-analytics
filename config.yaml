@@ -39,6 +39,51 @@ track:
   track_buffer_seconds: 1.0    # how long a lost track is kept alive
   min_track_seconds: 0.30      # drop tracks shorter than this
 
+# --- Stage 2: teams (CPU) --------------------------------------------------
+# Colour values are OpenCV 8-bit Lab: L 0..255, a and b centred on 128.
+teams:
+  sample_seconds: 0.5          # one colour sample per track every 0.5 s
+  max_samples_per_track: 20
+  min_box_height_px: 24        # skip tiny/partial boxes
+  max_overlap_iou: 0.30        # skip samples where another player overlaps
+  torso:                       # fractions of the box: the shirt area
+    top: 0.15
+    bottom: 0.50
+    left: 0.25
+    right: 0.75
+  grass_hsv:                   # pixels treated as pitch and ignored
+    h_min: 35
+    h_max: 85
+    s_min: 50
+    v_min: 40
+  min_pixels: 25               # below this after removing grass, keep grass
+  color_bins:                  # "most frequent colour" bin sizes per channel
+    L: 32
+    a: 12
+    b: 12
+  referee:                     # black kit -> referee / official
+    dark_v: 60                 # HSV value below this counts as a dark pixel
+    # Share of dark torso pixels -> official. Per match: valid only while
+    # neither team's kit contains black. On the dev clip players measured
+    # <= 0.016 and officials >= 0.106, so 0.08 sits in the gap.
+    min_dark_frac: 0.08
+    max_L: 110                 # or: dark and nearly colourless
+    max_chroma: 20
+  lightness_weight: 0.35       # sun vs shade changes L more than hue
+  outlier_distance: 30         # weighted Lab distance from both kits -> GK candidate
+  goalkeeper_nearest_k: 3      # GK joins the team whose 3 nearest players are closest
+  kits:                        # reference kit colours name the two clusters
+    - name: Man City
+      kit_bgr: [221, 171, 108]   # sky blue
+      draw_bgr: [235, 170, 80]
+    - name: Liverpool
+      kit_bgr: [46, 16, 200]     # red
+      draw_bgr: [40, 40, 225]
+  referee_draw_bgr: [20, 20, 20]     # black
+  other_draw_bgr: [170, 170, 170]    # grey: stewards, unassigned
+  # Manual fixes, e.g. {12: "Liverpool", 40: "referee", 98: "other"}
+  overrides: {}
+
 # --- Stage 3: render -----------------------------------------------------
 render:
   ellipse:
