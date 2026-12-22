@@ -1,0 +1,83 @@
+"""Stage 1: detection (GPU).
+
+Runs a YOLO detector over every frame of the clip once and caches the raw
+boxes to a parquet file. No tracking here - that is stage 2, so changing a
+tracking parameter never reruns this GPU pass.
+
+Never falls back to the CPU silently: if CUDA is unavailable it raises.
+"""
+
+from __future__ import annotations
+
+import os
+from typing import Any
+
+import pandas as pd
+
+DET_COLUMNS = ["frame", "x1", "y1", "x2", "y2", "conf", "cls"]
+
+
+def _require_cuda(device: int) -> None:
+    import torch
+
+    if not torch.cuda.is_available():
+        raise RuntimeError(
+            "CUDA is not available to PyTorch. Stopping (no CPU fallback). "
+            f"torch={torch.__version__}, torch.version.cuda={torch.version.cuda}."
+        )
+    torch.cuda.set_device(device)
+
+
+def run_detection(video_path: str, cfg: dict[str, Any], out_path: str,
+                  force: bool = False) -> pd.DataFrame:
+    """Detect objects in every frame and cache them to `out_path` (parquet).
+
+    Returns the detections as a DataFrame with columns DET_COLUMNS.
+    """
+    if os.path.exists(out_path) and not force:
+        print(f"[detect] cache hit -> {out_path} (use --force to redo)")
+        return pd.read_parquet(out_path)
+
+    dcfg = cfg["detect"]
+    device = cfg["device"]
+    _require_cuda(device)
+
+    from ultralytics import YOLO
+    from ultralytics.utils import LOGGER
+
+    LOGGER.setLevel("ERROR")  # quiet per-frame deprecation notices
+
+    print(f"[detect] model={dcfg['model']} imgsz={dcfg['imgsz']} half={dcfg['half']}")
+    model = YOLO(dcfg["model"])
+
+    rows: list[tuple] = []
+    results = model.predict(
+        source=video_path,
+        imgsz=dcfg["imgsz"],
+        half=dcfg["half"],
+        conf=dcfg["conf"],
+        iou=dcfg["iou"],
+        classes=dcfg.get("classes"),
+        max_det=dcfg.get("max_det", 300),
+        device=device,
+        stream=True,
+        verbose=False,
+    )
+
+    for frame_idx, res in enumerate(results):
+        boxes = res.boxes
+        if boxes is None or len(boxes) == 0:
+            continue
+        xyxy = boxes.xyxy.cpu().numpy()
+        conf = boxes.conf.cpu().numpy()
+        cls = boxes.cls.cpu().numpy().astype(int)
+        for (x1, y1, x2, y2), c, k in zip(xyxy, conf, cls):
+            rows.append((frame_idx, float(x1), float(y1), float(x2), float(y2),
+                         float(c), int(k)))
+
+    df = pd.DataFrame(rows, columns=DET_COLUMNS)
+    os.makedirs(os.path.dirname(out_path), exist_ok=True)
+    df.to_parquet(out_path, index=False)
+    n_frames = df["frame"].nunique() if len(df) else 0
+    print(f"[detect] {len(df)} detections across {n_frames} frames -> {out_path}")
+    return df

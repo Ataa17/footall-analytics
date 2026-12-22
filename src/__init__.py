@@ -1,0 +1,1 @@
+"""footall-analytics pipeline package."""
