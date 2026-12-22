@@ -55,13 +55,25 @@ def _draw_ellipse(frame: np.ndarray, box, ecfg: dict[str, Any], color) -> None:
 
 
 def run_render(video_path: str, tracks: pd.DataFrame, cfg: dict[str, Any],
-               out_path: str, teams: pd.DataFrame | None = None) -> str:
+               out_path: str, teams: pd.DataFrame | None = None,
+               homs: pd.DataFrame | None = None,
+               positions: pd.DataFrame | None = None) -> str:
     """Draw overlays and encode to `out_path` with NVENC. Returns out_path."""
     info = probe(video_path)
     rcfg = cfg["render"]
     ecfg = rcfg["ellipse"]
     default_color = tuple(int(c) for c in rcfg["default_color_bgr"])
     colors = track_colors(teams, cfg)
+
+    minimap = None
+    if homs is not None:
+        from .minimap import Minimap
+        minimap = Minimap(cfg, homs, info.width, info.height)
+        valid_by_frame = dict(zip(homs.frame, homs.valid))
+        pos_by_frame = ({f: g for f, g in positions.groupby("frame")}
+                        if positions is not None else {})
+        skip_ids = (set(teams.track_id[teams.role == "other"].astype(int))
+                    if teams is not None else set())
     fps = rcfg["fps"] or info.fps
 
     by_frame = {f: g for f, g in tracks.groupby("frame")} if len(tracks) else {}
@@ -104,6 +116,9 @@ def run_render(video_path: str, tracks: pd.DataFrame, cfg: dict[str, Any],
                                     (int(row.x1), int(row.y1) - 4),
                                     cv2.FONT_HERSHEY_SIMPLEX, 0.5, color, 1,
                                     cv2.LINE_AA)
+            if minimap is not None:
+                minimap.draw(frame, bool(valid_by_frame.get(frame_idx, False)),
+                             pos_by_frame.get(frame_idx), colors, skip_ids)
             proc.stdin.write(frame.tobytes())
             frame_idx += 1
     finally:

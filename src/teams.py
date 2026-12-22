@@ -198,7 +198,7 @@ def _team_nearest_distance(gk_tid: int, team_tids: list[list[int]],
 
 
 def classify(feats: pd.DataFrame, samples: pd.DataFrame, tracks: pd.DataFrame,
-             tcfg: dict[str, Any]) -> pd.DataFrame:
+             tcfg: dict[str, Any], positions: pd.DataFrame | None = None) -> pd.DataFrame:
     """Assign role and team to each track from its median colour."""
     kits = tcfg["kits"]
     names = [k["name"] for k in kits]
@@ -274,6 +274,15 @@ def classify(feats: pd.DataFrame, samples: pd.DataFrame, tracks: pd.DataFrame,
             else:
                 accepted.append(tid)
 
+    # Off the pitch most of the time (stewards, staff): not a player.
+    if positions is not None and len(positions):
+        share_off = 1.0 - positions.groupby("track_id")["on_pitch"].mean()
+        for tid, off in share_off.items():
+            if (tid in df.index and off >= tcfg["off_pitch_share"]
+                    and df.at[tid, "role"] in (ROLE_PLAYER, ROLE_GK)):
+                df.at[tid, "role"] = ROLE_OTHER
+                df.at[tid, "team"] = ""
+
     # Manual overrides win.
     for tid, label in (tcfg.get("overrides") or {}).items():
         tid = int(tid)
@@ -290,9 +299,14 @@ def classify(feats: pd.DataFrame, samples: pd.DataFrame, tracks: pd.DataFrame,
 
 
 def run_teams(video_path: str, tracks: pd.DataFrame, cfg: dict[str, Any],
-              out_path: str, trk_path: str, force: bool = False) -> pd.DataFrame:
+              out_path: str, trk_path: str, force: bool = False,
+              pos_path: str | None = None) -> pd.DataFrame:
     tcfg = cfg["teams"]
+    positions = None
     key = {"teams": tcfg, "tracks": file_sig(trk_path), "video": file_sig(video_path)}
+    if pos_path and os.path.exists(pos_path):
+        positions = pd.read_parquet(pos_path)
+        key["positions"] = file_sig(pos_path)
     if not force and is_fresh(out_path, key):
         print(f"[teams] cache hit -> {out_path} (use --force to redo)")
         return pd.read_parquet(out_path)
@@ -302,7 +316,7 @@ def run_teams(video_path: str, tracks: pd.DataFrame, cfg: dict[str, Any],
     samples = extract_samples(video_path, plan, tcfg)
     feats = samples.groupby("track_id")[["L", "a", "b", "dark_frac"]].median()
     feats["n_samples"] = samples.groupby("track_id").size()
-    df = classify(feats, samples, tracks, tcfg)
+    df = classify(feats, samples, tracks, tcfg, positions)
 
     # Tracks too small to sample get no team.
     missing = sorted(set(tracks.track_id) - set(df.index))

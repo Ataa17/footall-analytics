@@ -39,6 +39,24 @@ track:
   track_buffer_seconds: 1.0    # how long a lost track is kept alive
   min_track_seconds: 0.30      # drop tracks shorter than this
 
+# --- Pitch: landmarks (stage 1, GPU) and homography (stage 2, CPU) ---------
+pitch:
+  model: models/pitch_keypoints.pt   # from notebooks/train_pitch_keypoints.ipynb
+  imgsz: 640
+  length: 105.0                # metres; the Etihad is 105 x 68
+  width: 68.0
+  keypoint_map: null           # null = model keypoint i is landmark i (Roboflow 32-point order)
+  kp_conf: 0.50                # keypoints below this confidence are ignored
+  min_points: 4                # RANSAC inliers needed for a homography
+  min_spread_m2: 150           # inliers must cover this much pitch area (not a line)
+  ransac_m: 1.0                # RANSAC reprojection threshold, metres
+  max_error_m: 1.0             # reject a frame whose inliers fit worse than this
+  jump_m: 3.0                  # reject a frame that jumps this far from its neighbours
+  jump_window_seconds: 1.0
+  max_gap_seconds: 1.0         # fill gaps up to this long; longer gaps hide the dots
+  smooth_seconds: 0.4
+  off_pitch_margin_m: 2.0      # feet further outside the lines than this = off pitch
+
 # --- Stage 2: teams (CPU) --------------------------------------------------
 # Colour values are OpenCV 8-bit Lab: L 0..255, a and b centred on 128.
 teams:
@@ -72,6 +90,7 @@ teams:
   lightness_weight: 0.35       # sun vs shade changes L more than hue
   outlier_distance: 30         # weighted Lab distance from both kits -> GK candidate
   goalkeeper_nearest_k: 3      # GK joins the team whose 3 nearest players are closest
+  off_pitch_share: 0.5         # off the pitch this share of the time -> "other" (needs minimap)
   kits:                        # reference kit colours name the two clusters
     - name: Man City
       kit_bgr: [221, 171, 108]   # sky blue
@@ -95,6 +114,14 @@ render:
     thickness: 2
   default_color_bgr: [0, 215, 255]   # amber; team colours arrive in M2
   draw_track_id: false
+  minimap:
+    width_px: 460              # drawn pitch width; height follows 105 x 68
+    margin_px: 12
+    bottom_px: 16              # gap between minimap and the frame's bottom edge
+    background_bgr: [40, 90, 40]
+    line_bgr: [235, 235, 235]
+    opacity: 0.80
+    dot_radius_px: 6
   encoder: h264_nvenc
   nvenc_preset: p5        # p1 fastest .. p7 slowest/best
   nvenc_cq: 23            # constant quality (lower = better)
