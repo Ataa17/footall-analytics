@@ -104,28 +104,41 @@ def _remove_contests(segs: list[Segment], fps: float,
     return segs
 
 
+def _feet(tracks: pd.DataFrame, frame: int, tid: int, ball: pd.DataFrame) -> np.ndarray:
+    r = tracks[(tracks.frame == frame) & (tracks.track_id == tid)]
+    if len(r):
+        return np.array([(r.x1.iloc[0] + r.x2.iloc[0]) / 2, r.y2.iloc[0]], float)
+    return ball.loc[frame, ["x", "y"]].to_numpy(float)   # player box missing: use the ball
+
+
 def _ball_distance_m(ball: pd.DataFrame, f0: int, f1: int, homs: pd.DataFrame | None,
                      tracks: pd.DataFrame, a: int, b: int, ecfg: dict[str, Any]):
-    """Ball travel between two frames in metres, and how it was measured."""
-    p0 = ball.loc[f0, ["x", "y"]].to_numpy(float)
-    p1 = ball.loc[f1, ["x", "y"]].to_numpy(float)
+    """How far the ball travelled from passer to receiver, in metres, and how
+    it was measured. Measured from the passer's feet at release to the
+    receiver's feet at the first touch: measuring the ball at the edges of
+    the two control zones would cut up to two control radii off every pass."""
+    p0 = _feet(tracks, f0, a, ball)
+    p1 = _feet(tracks, f1, b, ball)
     if homs is not None:
         hv = homs.set_index("frame")
         if hv.at[f0, "valid"] and hv.at[f1, "valid"]:
             q0 = project(homography_of(hv.loc[f0]), p0)[0]
             q1 = project(homography_of(hv.loc[f1]), p1)[0]
             return float(np.hypot(*(q1 - q0))), "homography"
-    # Fallback: local scale from the two players' on-screen heights.
+    # Fallback: local scale from the two players' on-screen heights. Travel
+    # towards/away from the camera is foreshortened on screen, so vertical
+    # image distance is scaled by the same assumed factor the speed uses.
     ha = tracks[(tracks.frame == f0) & (tracks.track_id == a)]
     hb = tracks[(tracks.frame == f1) & (tracks.track_id == b)]
     hs = [float((r.y2 - r.y1).iloc[0]) for r in (ha, hb) if len(r)]
     px_per_m = (np.mean(hs) if hs else 80.0) / ecfg["player_height_m"]
-    return float(np.hypot(*(p1 - p0)) / px_per_m), "player-height scale"
+    d = p1 - p0
+    return float(np.hypot(d[0], d[1] * ecfg["depth_factor"]) / px_per_m), "player-height scale"
 
 
 def detect_events(tracks: pd.DataFrame, teams: pd.DataFrame, ball: pd.DataFrame,
                   homs: pd.DataFrame | None, fps: float, cfg: dict[str, Any]):
-    ecfg = cfg["events"]
+    ecfg = dict(cfg["events"], depth_factor=cfg["speed"]["approx_depth_factor"])
     team_of = {int(r.track_id): r.team for r in teams.itertuples(index=False)}
     ctrl = controller_per_frame(tracks, teams, ball, ecfg)
     segs = control_segments(ctrl, team_of, fps, ecfg)
