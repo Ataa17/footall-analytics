@@ -124,19 +124,57 @@ def eval_ball(video: str, cfg: dict, tol_px: float, target: float) -> int:
     return 0
 
 
+def eval_events(video: str, cfg: dict, tol_s: float) -> int:
+    """Precision/recall of passes, interceptions and tackles against a hand
+    count in data/<name>_events_gt.json:
+        {"events": [{"time_s": 7.1, "type": "pass", "team": "Man City"}, ...]}
+    A detection matches an unmatched hand-counted event of the same type and
+    team within tol_s seconds. Raw counts are printed beside every rate."""
+    name = os.path.splitext(os.path.basename(video))[0]
+    gt_path = os.path.join(cfg["paths"]["data_dir"], f"{name}_events_gt.json")
+    st_path = os.path.join(cfg["paths"]["output_dir"], f"{name}_stats.json")
+    if not os.path.exists(gt_path):
+        print(f"No hand count at {gt_path}. Watch the clip and write each pass, "
+              "interception and tackle there as {\"events\": [{\"time_s\": .., "
+              "\"type\": \"pass\", \"team\": \"Man City\"}]}.", file=sys.stderr)
+        return 2
+    with open(gt_path, "r", encoding="utf-8") as f:
+        gt = json.load(f)["events"]
+    with open(st_path, "r", encoding="utf-8") as f:
+        det = json.load(f)["events"]
+    for kind in ("pass", "interception", "tackle"):
+        g = [e for e in gt if e["type"] == kind]
+        d = [e for e in det if e["type"] == kind]
+        used, tp = set(), 0
+        for e in d:
+            for i, h in enumerate(g):
+                if i not in used and h["team"] == e["team"] and abs(h["time_s"] - e["time_s"]) <= tol_s:
+                    used.add(i)
+                    tp += 1
+                    break
+        p = f"{tp}/{len(d)}" + (f" = {tp / len(d):.0%}" if d else "")
+        r = f"{tp}/{len(g)}" + (f" = {tp / len(g):.0%}" if g else "")
+        print(f"{kind:<13} precision {p:<12} recall {r}")
+    print(f"(match window +/-{tol_s} s; few events in a short clip - read the raw counts)")
+    return 0
+
+
 def main() -> int:
     ap = argparse.ArgumentParser()
-    ap.add_argument("what", choices=["minimap", "ball"])
+    ap.add_argument("what", choices=["minimap", "ball", "events"])
     ap.add_argument("video")
     ap.add_argument("--config", default="config.yaml")
     ap.add_argument("--target-m", type=float, default=2.0)
     ap.add_argument("--ball-tol-px", type=float, default=15.0)
     ap.add_argument("--ball-target", type=float, default=0.80)
+    ap.add_argument("--event-tol-s", type=float, default=1.0)
     args = ap.parse_args()
     with open(args.config, "r", encoding="utf-8") as f:
         cfg = yaml.safe_load(f)
     if args.what == "ball":
         return eval_ball(args.video, cfg, args.ball_tol_px, args.ball_target)
+    if args.what == "events":
+        return eval_events(args.video, cfg, args.event_tol_s)
     return eval_minimap(args.video, cfg, args.target_m)
 
 
