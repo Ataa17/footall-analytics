@@ -42,6 +42,21 @@ def track_colors(teams: pd.DataFrame | None, cfg: dict[str, Any]) -> dict[int, t
     return out
 
 
+def draw_ball_marker(frame: np.ndarray, x: float, y: float, state: str,
+                     bcfg: dict[str, Any]) -> None:
+    """Triangle pointing down at the ball: filled if detected, outline if
+    interpolated. Unknown frames get nothing."""
+    s, lift = bcfg["size_px"], bcfg["lift_px"]
+    tip = (int(x), int(y) - lift)
+    pts = np.array([tip, (tip[0] - s, tip[1] - int(1.6 * s)),
+                    (tip[0] + s, tip[1] - int(1.6 * s))], np.int32)
+    color = tuple(int(c) for c in bcfg["color_bgr"])
+    if state == "detected":
+        cv2.fillPoly(frame, [pts], color, cv2.LINE_AA)
+    cv2.polylines(frame, [pts], True, (20, 20, 20) if state == "detected" else color,
+                  2, cv2.LINE_AA)
+
+
 def _draw_ellipse(frame: np.ndarray, box, ecfg: dict[str, Any], color) -> None:
     x1, y1, x2, y2 = box
     width = x2 - x1
@@ -57,7 +72,8 @@ def _draw_ellipse(frame: np.ndarray, box, ecfg: dict[str, Any], color) -> None:
 def run_render(video_path: str, tracks: pd.DataFrame, cfg: dict[str, Any],
                out_path: str, teams: pd.DataFrame | None = None,
                homs: pd.DataFrame | None = None,
-               positions: pd.DataFrame | None = None) -> str:
+               positions: pd.DataFrame | None = None,
+               ball: pd.DataFrame | None = None) -> str:
     """Draw overlays and encode to `out_path` with NVENC. Returns out_path."""
     info = probe(video_path)
     rcfg = cfg["render"]
@@ -116,6 +132,10 @@ def run_render(video_path: str, tracks: pd.DataFrame, cfg: dict[str, Any],
                                     (int(row.x1), int(row.y1) - 4),
                                     cv2.FONT_HERSHEY_SIMPLEX, 0.5, color, 1,
                                     cv2.LINE_AA)
+            if ball is not None and frame_idx < len(ball):
+                b = ball.iloc[frame_idx]
+                if b.state != "unknown":
+                    draw_ball_marker(frame, b.x, b.y, b.state, rcfg["ball"])
             if minimap is not None:
                 minimap.draw(frame, bool(valid_by_frame.get(frame_idx, False)),
                              pos_by_frame.get(frame_idx), colors, skip_ids)

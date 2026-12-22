@@ -25,6 +25,7 @@ import time
 import pandas as pd
 import yaml
 
+from src.ball import run_ball
 from src.detect import run_detection
 from src.pitch import run_homography, run_landmarks, run_positions
 from src.track import run_tracking
@@ -60,6 +61,7 @@ def main() -> int:
     kp_path = os.path.join(work_dir, "keypoints.parquet")
     hom_path = os.path.join(work_dir, "homography.parquet")
     pos_path = os.path.join(work_dir, "positions.parquet")
+    ball_path = os.path.join(work_dir, "ball.parquet")
     annotated = os.path.join(out_dir, f"{name}_annotated.mp4")
 
     order = ["detect", "track", "teams", "render"]
@@ -78,6 +80,8 @@ def main() -> int:
     tracks = run_tracking(args.video, detections, cfg, trk_path, det_path,
                           force=args.force)
     timer.lap("track")
+    ball = run_ball(args.video, detections, cfg, ball_path, det_path, force=args.force)
+    timer.lap("ball")
     homs = run_homography(args.video, kps, cfg, hom_path, kp_path, force=args.force)
     positions = run_positions(tracks, homs, cfg)
     if positions is not None:
@@ -99,7 +103,7 @@ def main() -> int:
 
     # Stage 3
     run_render(args.video, tracks, cfg, annotated, teams=teams,
-               homs=homs, positions=positions)
+               homs=homs, positions=positions, ball=ball)
     timer.lap("render")
     print(f"[time] TOTAL: {timer.total():.1f}s  ->  {annotated}")
     return 0
