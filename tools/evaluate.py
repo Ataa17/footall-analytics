@@ -90,15 +90,53 @@ def eval_minimap(video: str, cfg: dict, target_m: float) -> int:
     return 0
 
 
+def eval_ball(video: str, cfg: dict, tol_px: float, target: float) -> int:
+    """Share of frames with a visible ball where the pipeline's ball lies
+    within tol_px of the hand-marked position. 'unknown' counts as a miss."""
+    name = os.path.splitext(os.path.basename(video))[0]
+    gt_path = os.path.join(cfg["paths"]["data_dir"], f"{name}_ball_gt.json")
+    ball_path = os.path.join(cfg["paths"]["output_dir"], name, "ball.parquet")
+    for p in (gt_path, ball_path):
+        if not os.path.exists(p):
+            print(f"missing {p}", file=sys.stderr)
+            return 2
+    with open(gt_path, "r", encoding="utf-8") as f:
+        gt = json.load(f)
+    print(f"ground truth labelled by: {gt.get('labelled_by', '?')}")
+    ball = pd.read_parquet(ball_path).set_index("frame")
+    hits, n = 0, 0
+    for fkey, xy in sorted(gt["frames"].items(), key=lambda kv: int(kv[0])):
+        if xy is None:
+            continue
+        n += 1
+        r = ball.loc[int(fkey)]
+        if r.state == "unknown":
+            print(f"  frame {int(fkey):5d}: MISS (unknown)")
+            continue
+        d = float(np.hypot(r.x - xy[0], r.y - xy[1]))
+        ok = d <= tol_px
+        hits += ok
+        print(f"  frame {int(fkey):5d}: {'OK  ' if ok else 'MISS'} {d:6.1f} px ({r.state})")
+    rate = hits / n if n else 0.0
+    print(f"\nball correct in {hits}/{n} frames where visible = {rate:.0%} "
+          f"(tolerance {tol_px:.0f} px, target >= {target:.0%})")
+    print("RESULT:", "PASS" if rate >= target else "FAIL")
+    return 0
+
+
 def main() -> int:
     ap = argparse.ArgumentParser()
-    ap.add_argument("what", choices=["minimap"])
+    ap.add_argument("what", choices=["minimap", "ball"])
     ap.add_argument("video")
     ap.add_argument("--config", default="config.yaml")
     ap.add_argument("--target-m", type=float, default=2.0)
+    ap.add_argument("--ball-tol-px", type=float, default=15.0)
+    ap.add_argument("--ball-target", type=float, default=0.80)
     args = ap.parse_args()
     with open(args.config, "r", encoding="utf-8") as f:
         cfg = yaml.safe_load(f)
+    if args.what == "ball":
+        return eval_ball(args.video, cfg, args.ball_tol_px, args.ball_target)
     return eval_minimap(args.video, cfg, args.target_m)
 
 
