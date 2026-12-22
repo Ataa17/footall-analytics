@@ -114,7 +114,7 @@ def project(H: np.ndarray, pts: np.ndarray) -> np.ndarray:
 # --- stage 1: landmark detection (GPU) -------------------------------------
 
 def run_landmarks(video_path: str, cfg: dict[str, Any], out_path: str,
-                  force: bool = False) -> pd.DataFrame | None:
+                  force: bool = False, progress=None) -> pd.DataFrame | None:
     """Detect pitch keypoints in every frame. Returns None if no model."""
     pcfg = cfg["pitch"]
     if not os.path.exists(pcfg["model"]):
@@ -139,7 +139,10 @@ def run_landmarks(video_path: str, cfg: dict[str, Any], out_path: str,
     results = model.predict(source=video_path, imgsz=pcfg["imgsz"],
                             half=cfg["detect"]["half"], device=cfg["device"],
                             conf=0.1, stream=True, verbose=False)
+    n_total = probe(video_path).n_frames
     for fi, res in enumerate(results):
+        if progress is not None:
+            progress(fi + 1, n_total)
         kps = res.keypoints
         if kps is None or kps.xy is None or len(kps.xy) == 0:
             continue

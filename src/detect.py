@@ -31,7 +31,7 @@ def _require_cuda(device: int) -> None:
 
 
 def run_detection(video_path: str, cfg: dict[str, Any], out_path: str,
-                  force: bool = False) -> pd.DataFrame:
+                  force: bool = False, progress=None) -> pd.DataFrame:
     """Detect objects in every frame and cache them to `out_path` (parquet).
 
     Returns the detections as a DataFrame with columns DET_COLUMNS.
@@ -68,7 +68,11 @@ def run_detection(video_path: str, cfg: dict[str, Any], out_path: str,
         verbose=False,
     )
 
+    from .video import probe
+    n_total = probe(video_path).n_frames
     for frame_idx, res in enumerate(results):
+        if progress is not None:
+            progress(frame_idx + 1, n_total)
         boxes = res.boxes
         if boxes is None or len(boxes) == 0:
             continue

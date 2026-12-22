@@ -117,6 +117,26 @@ teams:
   # Manual fixes, e.g. {12: "Liverpool", 40: "referee", 98: "other"}
   overrides: {}
 
+# --- Stage 2: events (CPU) - the plan's rules; starting values to tune ------
+events:
+  # Ball within this many player heights of the feet. The plan's start value
+  # was 0.35; on 19 by-eye frames clear dribbles measured 0.19-0.53 and loose
+  # balls 0.72-1.46, so 0.6 sits in the gap. Tuned on control, not on events.
+  control_height_ratio: 0.60
+  control_min_seconds: 0.20    # ...for at least this long = control
+  control_gap_seconds: 0.10    # bridge dropouts this short inside a control spell
+  contest_max_seconds: 0.40    # A -> B -> A with B this short = a duel A kept (no event)
+  pass_min_m: 3.0              # ball travel separating pass/interception from tackle
+  max_ball_missing_seconds: 1.0
+  player_height_m: 1.8         # local scale when the minimap is unavailable
+
+# --- Stage 2: player speed (needs the minimap homography) -------------------
+speed:
+  window_seconds: 1.0          # speed = distance over a centred 1 s window
+  min_window_share: 0.6        # need at least 60% of the window covered
+  smooth_seconds: 0.3          # position smoothing before differencing
+  max_kmh: 45                  # above this = calibration noise, hidden
+
 # --- Stage 3: render -----------------------------------------------------
 render:
   ellipse:
@@ -127,7 +147,14 @@ render:
     end_angle: 235
     thickness: 2
   default_color_bgr: [0, 215, 255]   # amber; team colours arrive in M2
-  draw_track_id: false
+  labels:                    # under each player: name (or #ID), then speed
+    enabled: true
+    speed: true              # speed needs the minimap calibration
+    name_size: 17
+    speed_size: 14
+  stats_bar:
+    enabled: true
+    top_px: 18
   ball:
     color_bgr: [0, 230, 255]   # yellow
     size_px: 9

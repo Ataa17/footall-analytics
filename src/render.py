@@ -73,13 +73,34 @@ def run_render(video_path: str, tracks: pd.DataFrame, cfg: dict[str, Any],
                out_path: str, teams: pd.DataFrame | None = None,
                homs: pd.DataFrame | None = None,
                positions: pd.DataFrame | None = None,
-               ball: pd.DataFrame | None = None) -> str:
-    """Draw overlays and encode to `out_path` with NVENC. Returns out_path."""
+               ball: pd.DataFrame | None = None,
+               segs: list | None = None, events: list | None = None,
+               speeds: pd.DataFrame | None = None,
+               names: dict[str, str] | None = None,
+               progress=None) -> str:
+    """Draw overlays and encode to `out_path` with NVENC. Returns out_path.
+
+    `names` maps track id (as str) -> display name; several ids may share a
+    name (one player split over several tracks). `progress(i, n)` is called
+    every frame if given (used by the web app).
+    """
+    from .events import summarise
+    from .overlay import draw_player_label, draw_stats_bar
+
     info = probe(video_path)
     rcfg = cfg["render"]
     ecfg = rcfg["ellipse"]
+    lcfg = rcfg["labels"]
     default_color = tuple(int(c) for c in rcfg["default_color_bgr"])
     colors = track_colors(teams, cfg)
+    names = names or {}
+    labelled = (set(teams.track_id[teams.role.isin(["player", "goalkeeper"])].astype(int))
+                if teams is not None else set())
+    speed_of = ({(int(f), int(t)): s for f, t, s in
+                 speeds[["frame", "track_id", "speed_kmh"]].itertuples(index=False)}
+                if speeds is not None else {})
+    kits = cfg["teams"]["kits"]
+    team_names = [k["name"] for k in kits]
 
     minimap = None
     if homs is not None:
@@ -127,11 +148,14 @@ def run_render(video_path: str, tracks: pd.DataFrame, cfg: dict[str, Any],
                     color = colors.get(int(row.track_id), default_color)
                     _draw_ellipse(frame, (row.x1, row.y1, row.x2, row.y2),
                                   ecfg, color)
-                    if rcfg.get("draw_track_id"):
-                        cv2.putText(frame, str(int(row.track_id)),
-                                    (int(row.x1), int(row.y1) - 4),
-                                    cv2.FONT_HERSHEY_SIMPLEX, 0.5, color, 1,
-                                    cv2.LINE_AA)
+                    tid = int(row.track_id)
+                    if lcfg["enabled"] and tid in labelled:
+                        w = row.x2 - row.x1
+                        below = row.y2 + w / 2 * ecfg["height_ratio"] + 2
+                        draw_player_label(frame, (row.x1 + row.x2) / 2, below,
+                                          names.get(str(tid), f"#{tid}"),
+                                          speed_of.get((frame_idx, tid)) if lcfg["speed"] else None,
+                                          lcfg)
             if ball is not None and frame_idx < len(ball):
                 b = ball.iloc[frame_idx]
                 if b.state != "unknown":
@@ -139,8 +163,14 @@ def run_render(video_path: str, tracks: pd.DataFrame, cfg: dict[str, Any],
             if minimap is not None:
                 minimap.draw(frame, bool(valid_by_frame.get(frame_idx, False)),
                              pos_by_frame.get(frame_idx), colors, skip_ids)
+            if rcfg["stats_bar"]["enabled"] and segs is not None:
+                st = summarise(segs, events or [], team_names, info.n_frames,
+                               info.fps, upto_frame=frame_idx)
+                draw_stats_bar(frame, st, kits, rcfg["stats_bar"]["top_px"])
             proc.stdin.write(frame.tobytes())
             frame_idx += 1
+            if progress is not None:
+                progress(frame_idx, info.n_frames)
     finally:
         cap.release()
         if proc.stdin:
