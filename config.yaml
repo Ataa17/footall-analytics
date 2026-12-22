@@ -17,10 +17,24 @@ detect:
   model: yolo11m.pt
   imgsz: 1280
   half: true          # FP16
-  conf: 0.25          # confidence threshold
   iou: 0.7            # NMS IoU
-  classes: [0]        # COCO class ids to keep (0 = person)
+  classes: [0, 32]    # COCO class ids to keep (0 = person, 32 = sports ball)
+  class_conf:         # per-class confidence threshold
+    0: 0.25           # players: unchanged from milestone 1
+    32: 0.05          # ball: low; the ball-path solver rejects false hits
+  person_class: 0
+  ball_class: 32
   max_det: 300
+
+# --- Stage 2: ball path (CPU) ----------------------------------------------
+ball:
+  max_speed_px_s: 1800         # faster image motion than this is impossible
+  slack_px: 12                 # extra allowance per link (detector jitter)
+  max_link_seconds: 0.5        # longest gap bridged (and interpolated) within a path
+  conf_offset: 0.10            # a candidate adds (conf - this) to the path score
+  miss_penalty: 0.02           # score lost per skipped frame inside a path
+  restart_penalty: 0.30        # score lost to start a new path elsewhere
+  motion_weight: 0.10          # prefer smooth motion between linked candidates
 
 # --- Stage 2: tracking (CPU, BoT-SORT over cached detections) ------------
 track:
@@ -114,6 +128,10 @@ render:
     thickness: 2
   default_color_bgr: [0, 215, 255]   # amber; team colours arrive in M2
   draw_track_id: false
+  ball:
+    color_bgr: [0, 230, 255]   # yellow
+    size_px: 9
+    lift_px: 14                # gap between the ball and the marker tip
   minimap:
     width_px: 460              # drawn pitch width; height follows 105 x 68
     margin_px: 12

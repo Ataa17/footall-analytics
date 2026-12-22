@@ -54,11 +54,12 @@ def run_detection(video_path: str, cfg: dict[str, Any], out_path: str,
     model = YOLO(dcfg["model"])
 
     rows: list[tuple] = []
+    class_conf = {int(k): float(v) for k, v in dcfg["class_conf"].items()}
     results = model.predict(
         source=video_path,
         imgsz=dcfg["imgsz"],
         half=dcfg["half"],
-        conf=dcfg["conf"],
+        conf=min(class_conf.values()),
         iou=dcfg["iou"],
         classes=dcfg.get("classes"),
         max_det=dcfg.get("max_det", 300),
@@ -75,6 +76,8 @@ def run_detection(video_path: str, cfg: dict[str, Any], out_path: str,
         conf = boxes.conf.cpu().numpy()
         cls = boxes.cls.cpu().numpy().astype(int)
         for (x1, y1, x2, y2), c, k in zip(xyxy, conf, cls):
+            if c < class_conf.get(int(k), 1.0):
+                continue
             rows.append((frame_idx, float(x1), float(y1), float(x2), float(y2),
                          float(c), int(k)))
 

@@ -68,7 +68,8 @@ def run_tracking(video_path: str, detections: pd.DataFrame, cfg: dict[str, Any],
     `det_path` is the detections file, used only to key the cache.
     """
     tcfg = cfg["track"]
-    key = {"track": tcfg, "detections": file_sig(det_path)}
+    key = {"track": tcfg, "person_class": cfg["detect"]["person_class"],
+           "detections": file_sig(det_path)}
     if not force and is_fresh(out_path, key):
         print(f"[track] cache hit -> {out_path} (use --force to redo)")
         return pd.read_parquet(out_path)
@@ -79,7 +80,8 @@ def run_tracking(video_path: str, detections: pd.DataFrame, cfg: dict[str, Any],
     args = _build_args(tcfg, info.fps)
     tracker = BOTSORT(args)
 
-    by_frame = {f: g for f, g in detections.groupby("frame")}
+    people = detections[detections.cls == cfg["detect"]["person_class"]]
+    by_frame = {f: g for f, g in people.groupby("frame")}
     n_frames = info.n_frames
     cap = cv2.VideoCapture(video_path)
     if not cap.isOpened():
