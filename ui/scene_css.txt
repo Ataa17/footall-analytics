@@ -1,0 +1,28 @@
+@media (prefers-reduced-motion: no-preference) {
+  .sc-player { animation: run 4s cubic-bezier(.16, 1, .3, 1) infinite; }
+  .sc-kick { animation: kick 4s ease-in-out infinite; transform-box: fill-box; transform-origin: 50% 0; }
+  .sc-legL { animation: stride .32s ease-in-out infinite alternate; transform-box: fill-box; transform-origin: 50% 0; }
+  .sc-ballx { animation: ballx 4s linear infinite; }
+  .sc-bally { animation: bally 4s linear infinite; }
+  .sc-spin { animation: spin .5s linear infinite; transform-box: fill-box; transform-origin: 50% 50%; }
+  .sc-net { animation: net 4s cubic-bezier(.16, 1, .3, 1) infinite; transform-box: view-box; transform-origin: 548px 128px; }
+  .sc-keeper { animation: keeper 4s cubic-bezier(.16, 1, .3, 1) infinite; transform-box: view-box; transform-origin: 582px 186px; }
+  .sc-goal { animation: goalflip 4s cubic-bezier(.16, 1, .3, 1) infinite; transform-box: view-box; transform-origin: 580px 34px; }
+  .sc-arms { animation: arms 4s cubic-bezier(.16, 1, .3, 1) infinite; transform-box: fill-box; transform-origin: 50% 0; }
+}
+@keyframes run { 0% { transform: translateX(0); } 24% { transform: translateX(78px); } 30% { transform: translateX(84px); }
+  66% { transform: translate(84px, 0); } 70% { transform: translate(84px, -16px); } 74% { transform: translate(84px, 0); }
+  78% { transform: translate(84px, -16px); } 82% { transform: translate(84px, 0); } 100% { transform: translateX(0); } }
+@keyframes kick { 0%, 22% { transform: rotate(0); } 27% { transform: rotate(38deg); } 31% { transform: rotate(-58deg); } 40%, 100% { transform: rotate(0); } }
+@keyframes stride { from { transform: rotate(-18deg); } to { transform: rotate(18deg); } }
+@keyframes ballx { 0%, 31% { transform: translateX(0); opacity: 1; } 60% { transform: translateX(402px); } 70% { transform: translateX(418px); }
+  88% { transform: translateX(422px); opacity: 1; } 92% { transform: translateX(422px); opacity: 0; } 96% { transform: translateX(0); opacity: 0; } 100% { transform: translateX(0); opacity: 1; } }
+@keyframes bally { 0%, 31% { transform: translateY(0); animation-timing-function: cubic-bezier(.3,.7,.6,1); }
+  46% { transform: translateY(-112px); animation-timing-function: cubic-bezier(.5,0,.8,.5); }
+  60% { transform: translateY(-58px); } 70% { transform: translateY(0); } 76% { transform: translateY(-14px); } 82%, 100% { transform: translateY(0); } }
+@keyframes spin { to { transform: rotate(360deg); } }
+@keyframes net { 0%, 59% { transform: none; } 63% { transform: translateX(10px) scaleX(1.12); } 72% { transform: translateX(-2px); } 80%, 100% { transform: none; } }
+@keyframes keeper { 0%, 42% { transform: none; } 52% { transform: translate(-6px, 10px) rotate(70deg); } 84% { transform: translate(-6px, 10px) rotate(70deg); } 96%, 100% { transform: none; } }
+@keyframes goalflip { 0%, 61% { transform: perspective(300px) rotateX(-90deg); opacity: 0; } 68% { transform: perspective(300px) rotateX(10deg); opacity: 1; }
+  72%, 88% { transform: none; opacity: 1; } 94%, 100% { transform: perspective(300px) rotateX(90deg); opacity: 0; } }
+@keyframes arms { 0%, 64% { transform: none; } 68%, 86% { transform: rotate(180deg); } 92%, 100% { transform: none; } }

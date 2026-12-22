@@ -1,0 +1,13 @@
+[server]
+enableStaticServing = true      # serves ./static (self-hosted fonts)
+maxUploadSize = 2048            # MB; clips are short but 1080p
+
+[browser]
+gatherUsageStats = false
+
+[theme]
+base = "dark"
+primaryColor = "#F2C230"
+backgroundColor = "#0B2A1E"
+secondaryBackgroundColor = "#0F3326"
+textColor = "#EFEDE4"
