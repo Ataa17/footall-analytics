@@ -17,6 +17,7 @@ import cv2
 import numpy as np
 import pandas as pd
 
+from .cache import file_sig, is_fresh, mark
 from .video import probe
 
 TRACK_COLUMNS = ["frame", "track_id", "x1", "y1", "x2", "y2", "conf", "cls"]
@@ -61,16 +62,20 @@ def _build_args(tcfg: dict[str, Any], fps: float) -> SimpleNamespace:
 
 
 def run_tracking(video_path: str, detections: pd.DataFrame, cfg: dict[str, Any],
-                 out_path: str, force: bool = False) -> pd.DataFrame:
-    """Track cached detections and cache the result to `out_path` (parquet)."""
-    if os.path.exists(out_path) and not force:
+                 out_path: str, det_path: str, force: bool = False) -> pd.DataFrame:
+    """Track cached detections and cache the result to `out_path` (parquet).
+
+    `det_path` is the detections file, used only to key the cache.
+    """
+    tcfg = cfg["track"]
+    key = {"track": tcfg, "detections": file_sig(det_path)}
+    if not force and is_fresh(out_path, key):
         print(f"[track] cache hit -> {out_path} (use --force to redo)")
         return pd.read_parquet(out_path)
 
     from ultralytics.trackers import BOTSORT
 
     info = probe(video_path)
-    tcfg = cfg["track"]
     args = _build_args(tcfg, info.fps)
     tracker = BOTSORT(args)
 
@@ -116,6 +121,7 @@ def run_tracking(video_path: str, detections: pd.DataFrame, cfg: dict[str, Any],
 
     os.makedirs(os.path.dirname(out_path), exist_ok=True)
     df.to_parquet(out_path, index=False)
+    mark(out_path, key)
     print(f"[track] {len(df)} track rows over {df['frame'].nunique() if len(df) else 0} "
           f"frames (of {n_frames}) -> {out_path}")
     return df

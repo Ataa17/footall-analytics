@@ -14,6 +14,8 @@ from typing import Any
 
 import pandas as pd
 
+from .cache import file_sig, is_fresh, mark
+
 DET_COLUMNS = ["frame", "x1", "y1", "x2", "y2", "conf", "cls"]
 
 
@@ -34,12 +36,13 @@ def run_detection(video_path: str, cfg: dict[str, Any], out_path: str,
 
     Returns the detections as a DataFrame with columns DET_COLUMNS.
     """
-    if os.path.exists(out_path) and not force:
+    dcfg = cfg["detect"]
+    device = cfg["device"]
+    key = {"detect": dcfg, "device": device, "video": file_sig(video_path)}
+    if not force and is_fresh(out_path, key):
         print(f"[detect] cache hit -> {out_path} (use --force to redo)")
         return pd.read_parquet(out_path)
 
-    dcfg = cfg["detect"]
-    device = cfg["device"]
     _require_cuda(device)
 
     from ultralytics import YOLO
@@ -78,6 +81,7 @@ def run_detection(video_path: str, cfg: dict[str, Any], out_path: str,
     df = pd.DataFrame(rows, columns=DET_COLUMNS)
     os.makedirs(os.path.dirname(out_path), exist_ok=True)
     df.to_parquet(out_path, index=False)
+    mark(out_path, key)
     n_frames = df["frame"].nunique() if len(df) else 0
     print(f"[detect] {len(df)} detections across {n_frames} frames -> {out_path}")
     return df
