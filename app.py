@@ -103,8 +103,10 @@ def view_upload() -> None:
         st.html('<h3 class="rise" style="--d:2;margin-top:8px !important">What you get</h3>'
                 '<div class="measures rise" style="--d:3">'
                 + "".join(f"<span>{m}</span>" for m in
-                          ("Team circles", "Ball marker", "Minimap", "Possession", "Passes",
-                           "Interceptions", "Tackles", "Player speed", "Your player names"))
+                          ["Team circles", "Ball marker"]
+                          + (["Minimap"] if CFG["pitch"].get("enabled", True) else [])
+                          + ["Possession", "Passes", "Interceptions", "Tackles",
+                             "Player speed", "Your player names"])
                 + "</div>")
         done = analysed_clips()
         if done:
