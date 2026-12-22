@@ -21,7 +21,7 @@ import pandas as pd
 import yaml
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from src.render import _draw_ellipse  # noqa: E402
+from src.render import _draw_ellipse, track_colors  # noqa: E402
 from src.video import probe  # noqa: E402
 
 
@@ -42,6 +42,9 @@ def main() -> int:
         print(f"No tracks at {trk_path}. Run analyze.py first.", file=sys.stderr)
         return 2
     tracks = pd.read_parquet(trk_path)
+    team_path = os.path.join(out_dir, name, "teams.parquet")
+    teams = pd.read_parquet(team_path) if os.path.exists(team_path) else None
+    colors = track_colors(teams, cfg)
 
     info = probe(args.video)
     ecfg = cfg["render"]["ellipse"]
@@ -67,7 +70,8 @@ def main() -> int:
         count = 0
         if g is not None:
             for row in g.itertuples(index=False):
-                _draw_ellipse(frame, (row.x1, row.y1, row.x2, row.y2), ecfg, color)
+                c = colors.get(int(row.track_id), color)
+                _draw_ellipse(frame, (row.x1, row.y1, row.x2, row.y2), ecfg, c)
                 count += 1
         cv2.putText(frame, f"frame {fi}  circled={count}", (20, 40),
                     cv2.FONT_HERSHEY_SIMPLEX, 1.0, (0, 0, 255), 2, cv2.LINE_AA)
