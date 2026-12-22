@@ -32,8 +32,9 @@ from src.ball import run_ball
 from src.detect import run_detection
 from src.events import run_events
 from src.pitch import run_homography, run_landmarks, run_positions
+from src.rejoin import apply_mapping, camera_pan, rejoin
 from src.render import run_render
-from src.speed import compute_speeds
+from src.speed import compute_speeds, compute_speeds_approx
 from src.teams import run_teams
 from src.track import run_tracking
 from src.video import probe
@@ -54,15 +55,36 @@ def paths_for(video: str, cfg: dict) -> dict[str, str]:
     p = {k: os.path.join(work, f"{k}.parquet") for k in
          ("detections", "tracks", "teams", "keypoints", "homography", "positions", "ball")}
     p.update(name=name, work=work, names=os.path.join(work, "names.json"),
+             players=os.path.join(work, "players.parquet"),     # tracks, one ID per player
+             roles=os.path.join(work, "roles.parquet"),         # team/role per player ID
+             rejoin=os.path.join(work, "rejoin.json"),
              video_out=os.path.join(out_dir, f"{name}_annotated.mp4"),
              stats=os.path.join(out_dir, f"{name}_stats.json"))
     return p
 
 
-def load_names(path: str) -> dict[str, str]:
+def load_names(path: str, mapping: dict | None = None) -> dict[str, str]:
+    """Names keyed by player ID. Names given to an ID that has since been
+    joined into another player carry over to that player's ID (an explicit
+    name on the player ID itself wins)."""
+    if not os.path.exists(path):
+        return {}
+    with open(path, "r", encoding="utf-8") as f:
+        raw = {str(k): str(v).strip() for k, v in json.load(f).items() if str(v).strip()}
+    if not mapping:
+        return raw
+    out: dict[str, str] = {}
+    for k, v in raw.items():
+        pid = str(mapping.get(int(k), int(k))) if k.isdigit() else k
+        if pid not in out or k == pid:
+            out[pid] = v
+    return out
+
+
+def load_mapping(path: str) -> dict[int, int]:
     if os.path.exists(path):
         with open(path, "r", encoding="utf-8") as f:
-            return {str(k): str(v) for k, v in json.load(f).items() if str(v).strip()}
+            return {int(k): int(v) for k, v in json.load(f).items()}
     return {}
 
 
@@ -128,12 +150,31 @@ def run_pipeline(video: str, cfg: dict, force: bool = False, stage: str = "all",
     teams = run_teams(video, tracks, cfg, p["teams"], p["tracks"], force=force,
                       pos_path=p["positions"])
     timer.lap("teams")
+
+    # One ID per player: stitch tracks broken by occlusion (plan's fallback).
+    say("Sorting out the teams", 0.6)
+    mapping = rejoin(tracks, teams, info.n_frames, info.fps, cfg)
+    tracks, teams = apply_mapping(tracks, teams, mapping)
+    tracks.to_parquet(p["players"], index=False)
+    teams.to_parquet(p["roles"], index=False)
+    with open(p["rejoin"], "w", encoding="utf-8") as f:
+        json.dump({str(k): int(v) for k, v in mapping.items()}, f)
+    if positions is not None:
+        positions = (positions.assign(track_id=positions.track_id.map(lambda x: mapping.get(int(x), int(x))))
+                     .drop_duplicates(["frame", "track_id"], keep="last").reset_index(drop=True))
+    n_ids = int(teams.role.isin(["player", "goalkeeper"]).sum())
+    print(f"[rejoin] {len(mapping) - len(set(mapping.values()))} track breaks joined -> {n_ids} player IDs")
+    timer.lap("rejoin")
+
     say("Counting passes and possession", 0.5)
     ctrl, segs, events = run_events(p["name"], tracks, teams, ball, homs, info, cfg, p["stats"])
-    speeds = compute_speeds(positions, info.fps, cfg)
+    if positions is not None:
+        speeds = compute_speeds(positions, info.fps, cfg)
+    else:   # no pitch model: approximate speed from player height
+        speeds = compute_speeds_approx(tracks, camera_pan(tracks, info.n_frames), info.fps, cfg)
     timer.lap("events")
     res.update(tracks=tracks, teams=teams, ball=ball, homs=homs, positions=positions,
-               segs=segs, events=events, speeds=speeds, ctrl=ctrl)
+               segs=segs, events=events, speeds=speeds, ctrl=ctrl, mapping=mapping)
     if last < STAGES.index("render"):
         return res
 
@@ -141,7 +182,7 @@ def run_pipeline(video: str, cfg: dict, force: bool = False, stage: str = "all",
     say("Drawing the overlays", 0.0)
     run_render(video, tracks, cfg, p["video_out"], teams=teams, homs=homs,
                positions=positions, ball=ball, segs=segs, events=events,
-               speeds=speeds, names=load_names(p["names"]),
+               speeds=speeds, names=load_names(p["names"], mapping),
                progress=lambda i, n: say("Drawing the overlays", i / n))
     timer.lap("render")
     res["timings"] = dict(timer.laps, total=timer.total())
