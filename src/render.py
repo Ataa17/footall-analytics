@@ -99,6 +99,7 @@ def run_render(video_path: str, tracks: pd.DataFrame, cfg: dict[str, Any],
     speed_of = ({(int(f), int(t)): s for f, t, s in
                  speeds[["frame", "track_id", "speed_kmh"]].itertuples(index=False)}
                 if speeds is not None else {})
+    speed_approx = bool(speeds is not None and len(speeds) and speeds["approx"].iloc[0])
     kits = cfg["teams"]["kits"]
     team_names = [k["name"] for k in kits]
 
@@ -155,7 +156,7 @@ def run_render(video_path: str, tracks: pd.DataFrame, cfg: dict[str, Any],
                         draw_player_label(frame, (row.x1 + row.x2) / 2, below,
                                           names.get(str(tid), f"#{tid}"),
                                           speed_of.get((frame_idx, tid)) if lcfg["speed"] else None,
-                                          lcfg)
+                                          lcfg, approx=speed_approx)
             if ball is not None and frame_idx < len(ball):
                 b = ball.iloc[frame_idx]
                 if b.state != "unknown":

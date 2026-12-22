@@ -61,14 +61,16 @@ def blit(frame: np.ndarray, sprite: np.ndarray, x: int, y: int) -> None:
 
 
 def draw_player_label(frame: np.ndarray, cx: float, top_y: float, name: str,
-                      speed_kmh: float | None, lcfg: dict[str, Any]) -> None:
-    """Name (or #ID) centred under the ellipse, speed under the name."""
+                      speed_kmh: float | None, lcfg: dict[str, Any],
+                      approx: bool = False) -> None:
+    """Name (or #ID) centred under the ellipse, speed under the name.
+    Approximate speeds (no pitch calibration) are prefixed with "~"."""
     y = int(top_y)
     s1 = text_sprite(name, "bold", lcfg["name_size"], (255, 255, 255))
     blit(frame, s1, int(cx - s1.shape[1] / 2), y)
     if speed_kmh is not None and np.isfinite(speed_kmh):
-        s2 = text_sprite(f"{speed_kmh:.0f} km/h", "regular", lcfg["speed_size"],
-                         (210, 235, 255))
+        s2 = text_sprite(f"{'~' if approx else ''}{speed_kmh:.0f} km/h", "regular",
+                         lcfg["speed_size"], (210, 235, 255))
         blit(frame, s2, int(cx - s2.shape[1] / 2), y + s1.shape[0] - 3)
 
 
