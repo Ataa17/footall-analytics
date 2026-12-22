@@ -117,6 +117,10 @@ def run_landmarks(video_path: str, cfg: dict[str, Any], out_path: str,
                   force: bool = False, progress=None) -> pd.DataFrame | None:
     """Detect pitch keypoints in every frame. Returns None if no model."""
     pcfg = cfg["pitch"]
+    if not pcfg.get("enabled", True):
+        print("[pitch] disabled in config.yaml (landmark model failed its accuracy "
+              "test) - minimap hidden, speeds approximate.")
+        return None
     if not os.path.exists(pcfg["model"]):
         print(f"[pitch] no landmark model at {pcfg['model']} - minimap disabled. "
               "Train one with notebooks/train_pitch_keypoints.ipynb.")
