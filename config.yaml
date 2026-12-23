@@ -140,6 +140,7 @@ calibration:
     snap_taus_px: [20, 8, 4]   # coarse-to-fine snap reach
     snap_retry_seconds: 0.2    # after a rejected snap, wait this long before the next try
     max_solver_points: 600     # pitch-line points used by the snap solver
+    solver: lm                 # lm (own robust Levenberg-Marquardt, fast) | scipy (least_squares, the original)
     max_shift_px: 25           # a snap may move the visible lines this much (median) per frame
     anchor_max_shift_px: 60    # ... and this much on the clicked frame (absorbs click error)
     anchor_rounds: 4

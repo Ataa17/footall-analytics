@@ -97,13 +97,68 @@ def _to_image(M: np.ndarray, pts: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
 
 
 def _bilinear(img: np.ndarray, p: np.ndarray) -> np.ndarray:
-    h, w = img.shape
-    x = np.clip(np.nan_to_num(p[:, 0], nan=-1), 0, w - 1.001)
-    y = np.clip(np.nan_to_num(p[:, 1], nan=-1), 0, h - 1.001)
-    x0, y0 = x.astype(int), y.astype(int)
+    """Bilinear samples of `img` (h, w) or (h, w, c) at points p (n, 2);
+    NaN and out-of-range points are clamped to the border."""
+    h, w = img.shape[:2]
+    x = np.clip(np.where(np.isnan(p[:, 0]), -1.0, p[:, 0]), 0, w - 1.001)
+    y = np.clip(np.where(np.isnan(p[:, 1]), -1.0, p[:, 1]), 0, h - 1.001)
+    x0, y0 = x.astype(np.intp), y.astype(np.intp)
     fx, fy = x - x0, y - y0
+    if img.ndim == 3:
+        fx, fy = fx[:, None], fy[:, None]
     return (img[y0, x0] * (1 - fx) * (1 - fy) + img[y0, x0 + 1] * fx * (1 - fy)
             + img[y0 + 1, x0] * (1 - fx) * fy + img[y0 + 1, x0 + 1] * fx * fy)
+
+
+def _robust_lm(res, jac, f_scale: float, max_nfev: int = 40, n: int = 8,
+               ftol: float = 1e-4) -> np.ndarray:
+    """Minimise sum(soft_l1(r_i)) from q = 0, as scipy's least_squares(loss=
+    "soft_l1") does, with a damped Gauss-Newton (Levenberg-Marquardt) on
+    iteratively reweighted residuals. Same objective, a fraction of the
+    per-call overhead for these small 8-parameter problems."""
+    fs2 = f_scale ** 2
+
+    def cost(r):
+        return float(np.sum(2.0 * (np.sqrt(1.0 + r * r / fs2) - 1.0)) * fs2)
+
+    q = np.zeros(n)
+    r = res(q)
+    c = cost(r)
+    lam = 1e-3
+    nfev = 1
+    while nfev < max_nfev:
+        J = jac(q)
+        w = 1.0 / np.sqrt(1.0 + r * r / fs2)       # soft_l1 IRLS weight
+        A = (J * w[:, None]).T @ J
+        g = J.T @ (w * r)
+        if np.max(np.abs(g)) < 1e-10:
+            break
+        while nfev < max_nfev:
+            D = A + lam * np.diag(np.maximum(np.diag(A), 1e-12))
+            try:
+                dq = np.linalg.solve(D, -g)
+            except np.linalg.LinAlgError:
+                lam *= 10
+                if lam > 1e8:
+                    return q
+                continue
+            qn = q + dq
+            rn = res(qn)
+            nfev += 1
+            cn = cost(rn)
+            if cn < c:
+                done = (c - cn) < ftol * c or np.linalg.norm(dq) < 1e-6
+                q, r, c = qn, rn, cn
+                lam = max(lam / 3, 1e-9)
+                break
+            lam *= 4
+            if lam > 1e8:
+                return q
+        else:
+            break
+        if done:
+            break
+    return q
 
 
 class Snapper:
@@ -120,6 +175,7 @@ class Snapper:
         self.taus = [v * scale for v in t["snap_taus_px"]]
         self.min_pts = t["verify_min_points"]
         self.max_solver_pts = t["max_solver_points"]
+        self.solver = t.get("solver", "lm")
 
     def visible(self, H: np.ndarray, grass: np.ndarray):
         """Pitch samples that land on the grass in this frame (work pixels)."""
@@ -162,30 +218,37 @@ class Snapper:
             m = cv2.GaussianBlur(np.minimum(dt, tau).astype(np.float32), (0, 0), max(1.0, tau / 5))
             gx = cv2.Sobel(m, cv2.CV_32F, 1, 0, ksize=3) / 8.0
             gy = cv2.Sobel(m, cv2.CV_32F, 0, 1, ksize=3) / 8.0
+            mg = np.dstack([m, gx, gy])     # sampled together: one lookup per point
             # Image-side correction A(q), in normalised coordinates, of the
             # current points: u = A(q) n0, with an exact Jacobian.
             n0 = _to_image(C @ M, S)[0]
             nx, ny = n0[:, 0], n0[:, 1]
+            memo: dict = {}
 
-            def warp(q):
-                den = q[6] * nx + q[7] * ny + 1.0
-                ux = ((1 + q[0]) * nx + q[1] * ny + q[2]) / den
-                uy = (q[3] * nx + (1 + q[4]) * ny + q[5]) / den
-                return ux, uy, den
+            def sample(q):
+                """(ux, uy, den, samples of m/gx/gy), cached for the last q:
+                the solver asks for the residual and the Jacobian at the same q."""
+                k = q.tobytes()
+                if memo.get("k") != k:
+                    den = q[6] * nx + q[7] * ny + 1.0
+                    ux = ((1 + q[0]) * nx + q[1] * ny + q[2]) / den
+                    uy = (q[3] * nx + (1 + q[4]) * ny + q[5]) / den
+                    memo.update(k=k, v=(ux, uy, den, _bilinear(mg, np.c_[ux * f + cx, uy * f + cy])))
+                return memo["v"]
 
             def res(q):
-                ux, uy, _ = warp(q)
-                return _bilinear(m, np.c_[ux * f + cx, uy * f + cy])
+                return sample(q)[3][:, 0].astype(np.float64)
 
             def jac(q):
-                ux, uy, den = warp(q)
-                px = np.c_[ux * f + cx, uy * f + cy]
-                a, b = _bilinear(gx, px) * f / den, _bilinear(gy, px) * f / den
+                ux, uy, den, v = sample(q)
+                a, b = v[:, 1] * f / den, v[:, 2] * f / den
                 return np.stack([a * nx, a * ny, a, b * nx, b * ny, b,
                                  -(a * ux + b * uy) * nx, -(a * ux + b * uy) * ny], axis=1)
-            r = least_squares(res, np.zeros(8), jac=jac, max_nfev=40,
-                              loss="soft_l1", f_scale=2.0 * self.s)
-            q = r.x
+            if self.solver == "scipy":
+                q = least_squares(res, np.zeros(8), jac=jac, max_nfev=40,
+                                  loss="soft_l1", f_scale=2.0 * self.s).x
+            else:
+                q = _robust_lm(res, jac, 2.0 * self.s, max_nfev=40)
             A = np.array([[1 + q[0], q[1], q[2]], [q[3], 1 + q[4], q[5]], [q[6], q[7], 1.0]])
             M = Ci @ A @ C @ M
         Hn = np.linalg.inv(self.Si @ M)
