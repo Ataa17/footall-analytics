@@ -13,7 +13,7 @@ to B's first touch:
   teammate, d >= pass_min_m      -> pass
   teammate, d <  pass_min_m      -> nothing (guards against ID swaps)
   opponent, d >= pass_min_m      -> interception
-  opponent, d <  pass_min_m      -> tackle
+  opponent, d <  pass_min_m      -> nothing (short take-overs are not counted)
   ball missing > max_ball_missing_seconds in between -> nothing
 Events are timed at the release (the end of A's control).
 
@@ -89,7 +89,7 @@ def _remove_contests(segs: list[Segment], fps: float,
                      ecfg: dict[str, Any]) -> list[Segment]:
     """A -> B -> A where B's spell is short is a contested ball that A kept
     (a duel), not two changes of control: drop B and merge the two A spells.
-    Added after the first event review showed duels counted as two tackles."""
+    Added after the first event review showed duels counted as two events."""
     max_len = ecfg["contest_max_seconds"] * fps
     changed = True
     while changed:
@@ -155,14 +155,9 @@ def detect_events(tracks: pd.DataFrame, teams: pd.DataFrame, ball: pd.DataFrame,
         d, how = _ball_distance_m(b, A.end, B.start, homs, tracks,
                                   A.track_id, B.track_id, ecfg)
         same = A.team == B.team
-        if same and d >= ecfg["pass_min_m"]:
-            kind = "pass"
-        elif same:
-            continue                       # ID-swap guard
-        elif d >= ecfg["pass_min_m"]:
-            kind = "interception"
-        else:
-            kind = "tackle"
+        if d < ecfg["pass_min_m"]:
+            continue                       # ID-swap guard / short take-over: not counted
+        kind = "pass" if same else "interception"
         events.append({"type": kind, "team": B.team if kind != "pass" else A.team,
                        "time_s": round(A.end / fps, 2), "frame": A.end,
                        "from_track": A.track_id, "from_team": A.team,
@@ -187,8 +182,7 @@ def summarise(segs: list[Segment], events: list[dict], names: list[str],
     return {"possession_pct": poss,
             "controlled_seconds": {n: round(ctrl_s[n], 2) for n in names},
             "passes": {n: count("pass", n) for n in names},
-            "interceptions": {n: count("interception", n) for n in names},
-            "tackles": {n: count("tackle", n) for n in names}}
+            "interceptions": {n: count("interception", n) for n in names}}
 
 
 def run_events(video_name: str, tracks, teams, ball, homs, info, cfg,
@@ -212,5 +206,5 @@ def run_events(video_name: str, tracks, teams, ball, homs, info, cfg,
         json.dump(out, f, indent=2)
     print(f"[events] {len(segs)} control spells, {len(events)} events -> {stats_path}")
     print(f"[events]   possession {stats['possession_pct']} | passes {stats['passes']} | "
-          f"interceptions {stats['interceptions']} | tackles {stats['tackles']}")
+          f"interceptions {stats['interceptions']}")
     return ctrl, segs, events

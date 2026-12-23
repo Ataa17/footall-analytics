@@ -83,7 +83,7 @@ def _rounded_rect(img, x0, y0, x1, y1, r, color):
 
 @lru_cache(maxsize=512)
 def stats_bar_sprite(key: tuple) -> np.ndarray:
-    """key = ((name, bgr, poss, passes, inter, tackles), ...two teams)."""
+    """key = ((name, bgr, poss, passes, inter), ...two teams)."""
     pad, w_team, h = 18, 300, 74
     W = 2 * w_team + 3 * pad
     canvas = np.zeros((h, W, 4), np.uint8)
@@ -93,13 +93,13 @@ def stats_bar_sprite(key: tuple) -> np.ndarray:
     _rounded_rect(m3, 0, 0, W - 1, h - 1, 16, (255, 255, 255))
     canvas[:, :, :3] = bg
     canvas[:, :, 3] = (m3[:, :, 0] * 0.86).astype(np.uint8)
-    for i, (name, bgr, poss, passes, inter, tackles) in enumerate(key):
+    for i, (name, bgr, poss, passes, inter) in enumerate(key):
         x = pad + i * (w_team + pad)
         cv2.rectangle(canvas, (x, 14), (x + 6, h - 14), tuple(bgr) + (255,), -1)
         t1 = text_sprite(name, "bold", 20, (255, 255, 255), outline=0)
         t2 = text_sprite("-" if poss is None else f"{poss:.0f}%", "bold", 30,
                          (255, 255, 255), outline=0)
-        t3 = text_sprite(f"Passes {passes}   Interceptions {inter}   Tackles {tackles}",
+        t3 = text_sprite(f"Passes {passes}   Interceptions {inter}",
                          "regular", 15, (190, 190, 190), outline=0)
         for spr, sx, sy in ((t1, x + 16, 10), (t3, x + 16, 44),
                             (t2, x + w_team - t2.shape[1], 12)):
@@ -114,7 +114,7 @@ def stats_bar_sprite(key: tuple) -> np.ndarray:
 def draw_stats_bar(frame: np.ndarray, stats: dict, kits: list[dict], top_px: int) -> None:
     key = tuple((k["name"], tuple(int(c) for c in k["draw_bgr"]),
                  stats["possession_pct"][k["name"]], stats["passes"][k["name"]],
-                 stats["interceptions"][k["name"]], stats["tackles"][k["name"]])
+                 stats["interceptions"][k["name"]])
                 for k in kits)
     spr = stats_bar_sprite(key)
     blit(frame, spr, (frame.shape[1] - spr.shape[1]) // 2, top_px)
