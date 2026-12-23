@@ -6,11 +6,10 @@ the ball marked, a live score bar for possession, passes and interceptions, and
 a small map of the pitch showing where everyone is. It runs on your own laptop
 (built and measured on an NVIDIA RTX 2050 with 4 GB of memory).
 
-![What the output video shows](docs/img/overlay.png)
+![What the output video shows](docs/screenshot.png)
 
-*What the video shows. This picture redraws the real overlays from a real run on
-a plain pitch, so no TV footage is published here. In the real output, they sit
-on top of the match.*
+*A frame of the output video, 8 s into the test clip: team-coloured rings with ID
+and speed, the ball marker, the live score bar and the pitch map.*
 
 A web app lets you upload a clip, pin the pitch (automatically or with 4
 clicks), watch the progress, then name players and redraw the video.
@@ -220,4 +219,5 @@ Pitch pin rules (`outputs/<name>/calib.json`): your clicked points win;
   by Daniel Machniak on Kaggle (MIT).
 - Fonts: Big Shoulders Display and Barlow, SIL Open Font License 1.1
   (`static/fonts/OFL-NOTICE.txt`).
-- Broadcast footage is not included and must not be published without permission.
+- The test clip is not included. The one still frame in `docs/screenshot.png`
+  is shown to illustrate the output; the broadcast belongs to its rights holders.

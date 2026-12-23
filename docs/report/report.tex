@@ -95,7 +95,7 @@ from one broadcast clip to an annotated video and honest statistics}\par
 \end{tabular}
 \vfill
 {\small\color{muted} Every number in this report was measured on the development clip, unless
-it says otherwise. The report contains no broadcast frames.}
+it says otherwise.}
 \end{titlepage}
 
 % ---------------------------------------------------------------------------
@@ -160,8 +160,8 @@ hides outputs it cannot verify and reports what it measured, including failures.
   \item \textbf{Licensing:} the project is AGPL-3.0 (it builds on Ultralytics YOLO, which is
         AGPL-3.0); every third-party component must be compatible.
   \item \textbf{Data:} footage, datasets and weights are never committed. For this reason
-        this report contains no frames of the broadcast; its figures are diagrams, charts of
-        measured numbers, and one reconstruction that draws the real overlays on a plain pitch.
+        the report shows a single still of the output video (Figure~\ref{fig:overlay}); its other
+        figures are diagrams and charts of measured numbers.
 \end{itemize}
 
 \subsection{Development clip and evaluation protocol}
@@ -567,11 +567,10 @@ FFmpeg's \code{h264\_nvenc} encoder (preset p5, constant quality 23): 26\,s for 
 
 \begin{figure}[H]
 \centering
-\includegraphics[width=\linewidth]{../img/overlay.png}
-\caption{What the output video shows, at 21.3\,s into the clip. To keep broadcast pixels out of
-the report, the real overlays (same drawing code, same data) are drawn on a plain pitch whose
-lines are placed by that frame's homography; players are grey placeholders in their detected
-boxes.}
+\includegraphics[width=\linewidth]{../screenshot.png}
+\caption{A frame of the output video, 8\,s into the development clip (screenshot of the web
+app's player): rings and labels in team colours with ID and speed, the ball marker, the
+statistics bar so far, and the minimap in the bottom-left corner.}
 \label{fig:overlay}
 \end{figure}
 
