@@ -222,7 +222,9 @@ events:
   control_gap_seconds: 0.10    # bridge dropouts this short inside a control spell
   contest_max_seconds: 0.40    # A -> B -> A with B this short = a duel A kept (no event)
   pass_min_m: 3.0              # min ball travel for a pass/interception; shorter = no event
-  max_ball_missing_seconds: 1.0
+  # A change of control across a longer ball gap is not counted. 1.0 dropped a
+  # real interception (ball lost for 1.07 s); 1.2-3.0 all match the hand count.
+  max_ball_missing_seconds: 1.5
   player_height_m: 1.8         # local scale when the minimap is unavailable
 
 # --- Stage 2: player speed (needs the minimap homography) -------------------

@@ -73,11 +73,11 @@ from still frames by Claude Code, not by a person; treat those as estimates.
 | 2 Teams | ≥ 95% of tracks on the right team, no flicker | Stock YOLO11m: 63 / 65 = **96.9%**. Current detector: about **7–9 of 65 tracks wrong (86–89%)** by eye on the team sheet: 6 "goalkeepers" instead of 2, a City player called referee, the Liverpool keeper called "other" | **Fails with the current detector** |
 | 3 Minimap | Known pitch points within 2 m on average | Current pipeline, your 4-click pin (frame 540): **0.47 m** mean, 1.75 m max, minimap valid in 99.9% of frames. Automatic pin (previous detector): 0.45 m. 15 points in 4 frames, Claude's labels | Pass on Claude's labels; **your own labels still to come** |
 | 4 Ball | Ball correct in ≥ 80% of frames where visible | Current detector: 14 / 19 = **74%**; stock YOLO11m: 15 / 19 = 79% (Claude's labels) | Short |
-| 5 Events | Compared with a hand count; precision and recall reported | Precision checked frame by frame on the first version (6 / 8, two duels wrongly counted as events; fixed). **Recall not measured: no hand count yet.** | Incomplete |
+| 5 Events | Compared with a hand count; precision and recall reported | Your hand count: passes 7 / 2, interceptions 1 / 1. Pipeline: **7 / 2 and 1 / 1**, with both detectors. The hand count has no times, so this compares totals per team, not event by event | Counts match; per-event precision/recall needs timed labels |
 | 6 Finish | 30 s clip in ≤ 60 s, or the README states the real figure | See *Speed* below | Real figure stated |
 
 Current output on the clip (fine-tuned detector): possession 86.7% / 13.3%,
-passes 7 / 2, interceptions 1 / 0 (Man City / Liverpool); 65 raw tracks
+passes 7 / 2, interceptions 1 / 1 (Man City / Liverpool); 65 raw tracks
 rejoined into 36 player IDs (31 with stock YOLO11m; about 25 real players).
 
 ### Speed
@@ -119,9 +119,10 @@ problems are too small for the GPU.
 - **Minimap test labels are Claude's.** To measure it properly, click your own:
   `tools\annotate_landmarks.py data\match.mp4`, then `tools\evaluate.py minimap data\match.mp4`
   (the frame the pitch was pinned on is excluded automatically).
-- **Pass counts are not validated.** Without a hand count, missed passes are
-  unknown. To check: write `data/match_events_gt.json` (see `tools/evaluate.py`)
-  and run `python tools/evaluate.py events data/match.mp4`.
+- **Event counts match a hand count on one clip only** (totals, not timed
+  events), with about 11 events in all. For event-by-event precision and
+  recall, write timed labels to `data/match_events_gt.json` (see
+  `tools/evaluate.py`) and run `python tools/evaluate.py events data/match.mp4`.
 - **Player IDs:** about 25 different players appear but there are 36 IDs, so
   some players still have two. Give those IDs the same name in the app and
   they become one label.
