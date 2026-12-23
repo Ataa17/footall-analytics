@@ -3,59 +3,140 @@
 \usepackage[T1]{fontenc}
 \usepackage[utf8]{inputenc}
 \usepackage{lmodern}
-\usepackage[margin=2.3cm]{geometry}
+\usepackage[a4paper,top=2.8cm,bottom=2.8cm,left=2.6cm,right=2.6cm,headheight=14pt]{geometry}
 \usepackage{amsmath,amssymb}
 \usepackage{booktabs,tabularx,array}
 \usepackage{xcolor}
+\usepackage{graphicx}
 \usepackage{tikz}
 \usetikzlibrary{arrows.meta,positioning,fit,backgrounds}
 \usepackage{pgfplots}
 \pgfplotsset{compat=1.17}
 \usepackage{enumitem}
 \usepackage{caption}
+\usepackage{setspace}
+\usepackage{titlesec}
+\usepackage{fancyhdr}
+\usepackage{float}
+\usepackage{multirow}
 \usepackage[hidelinks]{hyperref}
 
 \definecolor{board}{HTML}{0B2A1E}
 \definecolor{bulb}{HTML}{C99A10}
-\definecolor{city}{HTML}{4A8FC4}
-\definecolor{pool}{HTML}{C8323F}
+\definecolor{city}{HTML}{3D8FD1}
+\definecolor{pool}{HTML}{D2353B}
+\definecolor{muted}{HTML}{5B636E}
 \newcommand{\code}[1]{\texttt{\small #1}}
 \newcolumntype{L}{>{\raggedright\arraybackslash}X}
 
-\title{\textbf{footall-analytics}\\[4pt]
-\large Local football video analytics on a 4\,GB laptop GPU:\\
-detection, tracking, team assignment, pitch registration and events}
-\author{footall-analytics project report}
-\date{December 2026}
+% --- spacing --------------------------------------------------------------
+\setstretch{1.18}
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{7pt plus 2pt minus 1pt}
+\renewcommand{\arraystretch}{1.3}
+\setlist{itemsep=5pt, topsep=6pt, parsep=0pt, leftmargin=*}
+\captionsetup{font=small, labelfont=bf, skip=10pt, margin=0.5cm}
+\setlength{\textfloatsep}{18pt plus 4pt}
+\setlength{\floatsep}{16pt plus 4pt}
+\setlength{\intextsep}{16pt plus 4pt}
+
+% --- headings: every section starts on a new page --------------------------
+\titleformat{\section}{\normalfont\LARGE\bfseries\color{board}}{\thesection}{0.8em}{}
+\titlespacing*{\section}{0pt}{0pt}{22pt}
+\titleformat{\subsection}{\normalfont\large\bfseries\color{board}}{\thesubsection}{0.8em}{}
+\titlespacing*{\subsection}{0pt}{18pt}{8pt}
+\titlespacing*{\paragraph}{0pt}{12pt}{0.8em}
+\newcommand{\sectionbreak}{\clearpage}
+
+% --- running header and footer -------------------------------------------------
+\pagestyle{fancy}
+\fancyhf{}
+\fancyhead[L]{\small\color{muted}footall-analytics}
+\fancyhead[R]{\small\color{muted}\nouppercase{\leftmark}}
+\fancyfoot[C]{\small\color{muted}\thepage}
+\renewcommand{\headrulewidth}{0.4pt}
+\renewcommand{\sectionmark}[1]{\markboth{\thesection\quad #1}{}}
 
 \begin{document}
-\maketitle
+
+% --- cover page -------------------------------------------------------------
+\begin{titlepage}
+\begin{tikzpicture}[remember picture, overlay]
+  \fill[board] (current page.north west) rectangle ([yshift=-15.5cm]current page.north east);
+  % a pitch drawn in light lines across the band (105 x 68 m, 0.105 cm per m)
+  \begin{scope}[shift={([xshift=-5.5125cm, yshift=-12.2cm]current page.north)}, x=0.105cm, y=0.105cm,
+                draw=white, draw opacity=0.28, line width=0.8pt]
+    \draw (0,0) rectangle (105,68);
+    \draw (52.5,0) -- (52.5,68);
+    \draw (52.5,34) circle (9.15);
+    \draw (0,13.84) rectangle (16.5,54.16);
+    \draw (105,13.84) rectangle (88.5,54.16);
+    \draw (0,24.84) rectangle (5.5,43.16);
+    \draw (105,24.84) rectangle (99.5,43.16);
+    \fill[white, fill opacity=0.28] (52.5,34) circle (0.5) (11,34) circle (0.5) (94,34) circle (0.5);
+  \end{scope}
+  \node[anchor=north west, text width=15cm, align=left, white] at ([xshift=2.6cm, yshift=-2.4cm]current page.north west)
+    {{\small\color{bulb}\bfseries PROJECT REPORT}\\[10pt]
+     {\fontsize{38}{42}\selectfont\bfseries footall-analytics}};
+  \fill[bulb] ([yshift=-15.5cm]current page.north west) rectangle ([yshift=-15.7cm]current page.north east);
+\end{tikzpicture}
+
+\vspace*{13.6cm}
+{\Large\bfseries\color{board} Local football video analytics on a 4\,GB laptop GPU}\par
+\vspace{8pt}
+{\large\color{muted} Detection, tracking, team assignment, pitch registration and events,
+from one broadcast clip to an annotated video and honest statistics}\par
+\vspace{2.2cm}
+\begin{tabular}{@{}ll@{}}
+\textbf{Hardware} & NVIDIA GeForce RTX~2050 (4\,GB), Windows 11 \\
+\textbf{Code} & \url{https://github.com/Ataa17/footall-analytics} \\
+\textbf{Licence} & AGPL-3.0 \\
+\textbf{Date} & December 2026 \\
+\end{tabular}
+\vfill
+{\small\color{muted} Every number in this report was measured on the development clip, unless
+it says otherwise. The report contains no broadcast frames.}
+\end{titlepage}
 
 % ---------------------------------------------------------------------------
-\begin{abstract}
-\noindent
+\pagenumbering{roman}
+\thispagestyle{plain}
+\begin{center}
+{\LARGE\bfseries\color{board} Abstract}
+\end{center}
+\vspace{10pt}
 We describe \emph{footall-analytics}, a system that turns a short wide-angle broadcast
 football clip into an annotated video (team-coloured player markers, player identities and
 speeds, a ball marker, a live statistics bar and a tactical minimap) and a statistics file
 (possession, passes, interceptions), running entirely on a consumer laptop with an NVIDIA
-RTX~2050 (4\,GB). The pipeline combines a stock YOLO11m detector, BoT-SORT tracking over
-cached detections, a dynamic-programming ball-path solver, colour-based team assignment with
+RTX~2050 (4\,GB). The pipeline combines a YOLO detector, BoT-SORT tracking over cached
+detections, a dynamic-programming ball-path solver, colour-based team assignment with
 rule-based goalkeeper and referee handling, an occlusion-aware track rejoining step, and a
 pitch registration method built after a learned keypoint model failed its accuracy test
 (6.9\,m mean error). The final registration starts from one anchor homography, either four
 clicked points or chosen automatically among PnLCalib~\cite{pnlcalib} candidates by checking
 them against detected white lines, then propagates it through the clip with frame-to-frame camera
 motion, snaps it onto the white pitch lines with a robust truncated-distance-transform
-least-squares fit, and re-anchors where it drifts. On the 34.5\,s development clip the
-minimap error is 0.44\,m (automatic) and 0.47\,m (clicked) on 15 reference points, every frame is
-verified against the pitch markings, and the full pipeline runs in 265.5\,s without caches.
-We report all results as measured, including the components that fell short (ball 79\% vs an
-80\% target; event recall unmeasured) and the alternatives that were tried and rejected
-(a pitch keypoint model, a fine-tuned football detector).
-\end{abstract}
+least-squares fit, and re-anchors where it drifts.
 
+On the 34.5\,s development clip the minimap error is 0.45--0.47\,m on 15 reference points, 99.9\%
+of frames are verified against the pitch markings, and pass and interception counts match a
+hand count (7/2 and 1/1). A second round of engineering, running independent stages side by side,
+reusing the camera motion in the tracker, a dedicated robust solver and a lighter fine-tuned
+detector, brought the full run without caches from 265.5\,s to 153.7\,s. We report every
+result as measured, including what fell short (ball found in 74\% of checked frames against an
+80\% target; team labels that degraded with the lighter detector) and the alternatives that
+were tried and rejected.
+
+\clearpage
+\thispagestyle{plain}
+\begingroup
+\setstretch{1.0}
+\setlength{\parskip}{2pt}
 \tableofcontents
-\newpage
+\endgroup
+\clearpage
+\pagenumbering{arabic}
 
 % ---------------------------------------------------------------------------
 \section{Introduction and context}
@@ -79,8 +160,8 @@ hides outputs it cannot verify and reports what it measured, including failures.
   \item \textbf{Licensing:} the project is AGPL-3.0 (it builds on Ultralytics YOLO, which is
         AGPL-3.0); every third-party component must be compatible.
   \item \textbf{Data:} footage, datasets and weights are never committed. For this reason
-        this report contains no frames of the broadcast; its figures are diagrams and charts
-        of measured numbers.
+        this report contains no frames of the broadcast; its figures are diagrams, charts of
+        measured numbers, and one reconstruction that draws the real overlays on a plain pitch.
 \end{itemize}
 
 \subsection{Development clip and evaluation protocol}
@@ -118,8 +199,7 @@ producing identity switches and fragmented tracks.
 \paragraph{Team assignment.}
 Common approaches cluster jersey colours, e.g.\ $k$-means~\cite{kmeans} on torso pixels, or
 cluster learned embeddings (the Roboflow sports pipeline uses SigLIP features, UMAP and
-$k$-means~\cite{roboflowsports}). Goalkeepers and referees break two-cluster assumptions and
-need special handling.
+$k$-means~\cite{roboflowsports}). Goalkeepers and referees need special handling.
 
 \paragraph{Sports field registration.}
 Mapping image pixels to pitch metres is a homography estimation problem for the ground
@@ -142,9 +222,8 @@ used).
 \paragraph{Events and physical metrics.}
 Possession and passes are typically derived from ball--player proximity over time, with
 heuristics to suppress duels and identity switches; learned event spotting on broadcast video
-is the subject of the SoccerNet action-spotting tasks~\cite{soccernet}. Player speed needs a
-metric position, hence a good field registration, plus temporal smoothing to suppress
-detector jitter.
+is the subject of the SoccerNet action-spotting tasks~\cite{soccernet}. Player speed needs
+metric positions (a good field registration) and temporal smoothing.
 
 % ---------------------------------------------------------------------------
 \section{System overview}
@@ -154,46 +233,19 @@ disk with a sidecar key, a hash of its configuration section and of the signatur
 modification time) of its inputs, and is skipped when the key still matches. Changing a
 tracking threshold therefore re-runs tracking and what follows, never the GPU detection.
 
-\begin{figure}[h]
+After detection, three jobs need only the detections and not each other: the automatic pitch
+pin (PnLCalib, the only network on the GPU at that point), the camera motion and white-line
+masks (CPU, on a thread pool), and the ball path. They run side by side on threads; OpenCV and
+PyTorch release Python's global interpreter lock in their heavy calls, and only the main
+thread reports progress to the web app. The tracker then reuses the camera motion instead of
+estimating it again from the video.
+
+\begin{figure}[H]
 \centering
-\begin{tikzpicture}[
-  node distance=4mm and 5mm, font=\small,
-  box/.style={draw, rounded corners=2pt, align=center, minimum height=8mm, inner sep=3pt, fill=white},
-  gpu/.style={box, fill=bulb!18},
-  cpu/.style={box, fill=city!14},
-  outbox/.style={box, fill=pool!12},
-  ar/.style={-{Stealth[length=2mm]}, thick}]
-\node[box] (vid) {Video\\(1080p)};
-\node[gpu, right=of vid] (det) {Detection\\YOLO11m};
-\node[gpu, below=of det] (pin) {Auto pin\\PnLCalib};
-\node[cpu, right=of det] (trk) {Tracking\\BoT-SORT};
-\node[cpu, above=of trk] (ball) {Ball path\\DP solver};
-\node[cpu, below=of trk] (cam) {Camera motion\\+ line masks};
-\node[cpu, right=of cam] (cal) {Pitch calibration\\track + snap + re-anchor};
-\node[cpu, right=of trk] (team) {Teams\\colour + rules};
-\node[cpu, right=of team] (rej) {Rejoin\\one ID per player};
-\node[cpu, right=of rej] (ev) {Events\\+ speed};
-\node[outbox, below=of ev] (ren) {Render\\NVENC};
-\draw[ar] (vid) -- (det);
-\draw[ar] (vid) |- (pin);
-\draw[ar] (det) -- (trk);
-\draw[ar] (det) |- (ball);
-\draw[ar] (det.south east) -- (cam.north west);
-\draw[ar] (cam) -- (cal);
-\draw[ar] (pin) -- (cam.west |- pin) -- (cam);
-\draw[ar] (trk) -- (team);
-\draw[ar] (cal) -- node[right,font=\scriptsize]{positions} (team);
-\draw[ar] (team) -- (rej);
-\draw[ar] (rej) -- (ev);
-\draw[ar] (ball) -| (ev);
-\draw[ar] (ev) -- (ren);
-\draw[ar] (cal) -- (ren);
-\begin{scope}[on background layer]
-\node[draw=bulb, dashed, rounded corners, fit=(det)(pin), inner sep=5pt, label={[font=\scriptsize]below:Stage 1 (GPU)}] {};
-\end{scope}
-\end{tikzpicture}
-\caption{Pipeline. Stage 1 runs the two neural networks one after the other on the GPU;
-stage 2 is CPU-only; stage 3 draws overlays and encodes with the GPU's video encoder.}
+\includegraphics[width=\linewidth]{../img/pipeline.png}
+\caption{Pipeline. Step 1 runs on the GPU; steps 2a--2c run at the same time (2b on the GPU,
+2a and 2c on the CPU); steps 3--5 are CPU-only; step 6 draws overlays and encodes with the
+GPU's video encoder.}
 \label{fig:pipeline}
 \end{figure}
 
@@ -205,43 +257,47 @@ IDs on the video after a cheap re-render (about 30\,s, all analysis stages cache
 % ---------------------------------------------------------------------------
 \section{Detection}
 
-\paragraph{Choice of model.}
+\paragraph{Two candidate models.}
 The setup benchmark measured YOLO11n at 1280\,px in FP16 at 33.7\,ms per frame with 64\,MB of
-GPU memory, showing that large input sizes are affordable. The production detector is the
-stock COCO YOLO11m at 1280\,px (FP16): small, distant players need resolution more than they need
-a football-specific head. Two COCO classes are kept: \emph{person} (confidence $\geq 0.25$) and
-\emph{sports ball} ($\geq 0.05$; deliberately permissive because the ball solver rejects false
-hits). Detection of the whole clip takes 70\,s (68\,ms per frame) and yields 21\,465 boxes.
+GPU memory, showing that large input sizes are affordable: small, distant players need
+resolution. Two detectors were compared under identical downstream code
+(Table~\ref{tab:detector}):
+\begin{itemize}
+  \item the stock COCO \textbf{YOLO11m} at 1280\,px (FP16), keeping \emph{person}
+        (confidence $\geq 0.25$) and \emph{sports ball} ($\geq 0.05$, deliberately permissive
+        because the ball solver rejects false hits);
+  \item a \textbf{YOLO11n fine-tuned} on SoccerNet tracking data (1280\,px, 60 epochs) with
+        classes player, goalkeeper, referee and ball, reaching mAP50 of 0.979 / 0.955 / 0.969 /
+        0.404 on its 750-image validation split. It runs with class-agnostic NMS (one box per
+        person even when two classes fire) and a goalkeeper threshold of 0.15.
+\end{itemize}
 
-\paragraph{Fine-tuned detector: tested, not adopted.}
-A YOLO11n detector was fine-tuned on SoccerNet tracking data (1280\,px, 60 epochs) with classes
-player, goalkeeper, referee and ball. On its validation split (750 images) it reached mAP50 of
-0.979 / 0.955 / 0.969 / 0.404. On our clip it was compared with the stock model under identical
-downstream code (Table~\ref{tab:detector}). It is faster and makes fewer false detections
-(it ignores a broadcaster logo and bystanders that YOLO11m boxes), but finds the ball slightly
-less often, and its downstream effects were worse: more track fragments survived rejoining
-(36--38 player IDs vs 31 for about 25 real players), and using its goalkeeper/referee votes in
-team assignment introduced errors (it labels linesmen ``player'' in most frames). The rule
-``adopt only if better'' kept the stock model; the code supports multi-class detectors
-(\code{person\_classes}, class-agnostic NMS, optional role votes) so a better fine-tune can be
-dropped in.
+\paragraph{Decision.}
+The fine-tuned model is faster and makes fewer false detections (it ignores a broadcaster logo
+and bystanders that YOLO11m boxes), but it finds the ball slightly less often, more track
+fragments survive rejoining, and team labels get worse. The first decision kept YOLO11m; the
+maintainer later chose the fine-tuned model for speed, and it is the current default. Its role
+classes are \emph{not} used for team assignment: its referee votes turned linesmen into
+players, and its goalkeeper class alone still left six ``goalkeepers''. Switching back is a
+few lines of \code{config.yaml}.
 
-\begin{table}[h]
+\begin{table}[H]
 \centering\small
 \begin{tabularx}{\linewidth}{Lcc}
 \toprule
  & stock YOLO11m & fine-tuned YOLO11n \\
  & (COCO) & (football) \\
 \midrule
-Detection time, 1034 frames & 70--74\,s & \textbf{42--47\,s} \\
+Detection time, 1034 frames & 70--74\,s & \textbf{42--51\,s} \\
 People boxes per frame & 18.9 & 19.7 \\
 Boxes found by only one model & 640 & 546 \\
-Ball within 15\,px in raw detections (19 labelled frames) & \textbf{15/19} & 14/19 \\
-Team/role labels correct (track sheet review) & \textbf{63/65 (96.9\%)} & $\approx$58--59/62 \\
-Player IDs after rejoining & \textbf{31} & 36--38 \\
+Ball correct within 15\,px, end to end (19 labelled frames) & \textbf{15/19} & 14/19 \\
+Team/role labels correct (track sheet, by eye) & \textbf{63/65 (96.9\%)} & about 86--89\% \\
+Player IDs after rejoining (about 25 real players) & \textbf{31} & 36 \\
 \bottomrule
 \end{tabularx}
-\caption{Side-by-side detector test on the development clip (same tracker, teams, rejoin).}
+\caption{Side-by-side detector test on the development clip (same tracker, teams, rejoin).
+The fine-tuned column is the current pipeline.}
 \label{tab:detector}
 \end{table}
 
@@ -250,8 +306,14 @@ Player IDs after rejoining & \textbf{31} & 36--38 \\
 
 \paragraph{BoT-SORT over cached detections.}
 Tracking runs on the CPU over the cached boxes through a thin adapter, so it never re-runs the
-detector. BoT-SORT's global motion compensation (sparse optical flow) keeps tracks stable while
-the camera pans. Tracks shorter than 0.3\,s are dropped: 162 raw tracks become 65.
+detector. Global motion compensation keeps tracks stable while the camera pans. BoT-SORT
+normally estimates it itself with sparse optical flow on every frame, which meant decoding the
+video once more and took 31--36\,s. The camera stage (Section~\ref{sec:pitch}) already measures
+the same motion, more carefully (players and overlays masked out), so the tracker's hook now
+receives, for each frame, the affine transform that best fits the camera homography on a grid
+of image points, and reads no video at all: 5--12\,s. In a like-for-like test on the stock
+detector this gave 33 player IDs against 32. Tracks shorter than 0.3\,s are dropped: with the
+current detector 119 raw tracks become 65.
 
 \paragraph{Rejoining broken tracks.}
 Occlusions in crowded areas still split one player into several tracks, and each new track
@@ -265,9 +327,10 @@ all players), with a radius of $0.8 + 4.0\,t$ player heights for a gap of $t$ se
 (iv) the box height changes by at most 35\%, and
 (v) no frame would contain both tracks.
 Candidate links are accepted cheapest first (distance in player heights plus 0.3 per second of
-gap), each checked for clashes with links already accepted. On the clip, 24 joins turn 65
-tracks into 31 player IDs; every join of the first version was checked by eye. Names typed in
-the app carry over through joins.
+gap), each checked for clashes with links already accepted. With the stock detector, 24 joins
+turned 65 tracks into 31 player IDs (every join of the first version was checked by eye); with
+the current detector, 19 joins give 36 IDs. Names typed in the app carry over through joins,
+so two IDs of one player can be merged by giving them the same name.
 
 % ---------------------------------------------------------------------------
 \section{Ball}
@@ -278,10 +341,11 @@ candidates by dynamic programming: two candidates can be linked if the gap is at
 the implied image speed is below 1800\,px/s plus 12\,px of slack; a path gains
 (confidence $-$ 0.10) per candidate, loses 0.02 per skipped frame and 0.30 per restart elsewhere.
 Inside a path, gaps are linearly interpolated; outside, the ball is \emph{unknown}, never guessed.
-On the clip, 1883 candidates give 798 detected, 134 interpolated and 102 unknown frames. Against
-19 assistant-labelled frames, 15 are correct within 15\,px (79\%, target 80\%); every drawn ball
-lies within 4.5\,px of the label and all four misses are reported as unknown. Tiled inference
-(to see the small ball at higher resolution) was tested and did not help, so it is off.
+With the current detector, 2195 candidates give 787 detected, 106 interpolated and 141 unknown
+frames, and 14 of 19 assistant-labelled frames are correct within 15\,px (74\%, target 80\%).
+With the stock detector it was 15 of 19 (79\%), every drawn ball within 4.5\,px of the label
+and all misses reported as unknown rather than drawn wrong. Tiled inference (to see the small
+ball at higher resolution) was tested and did not help, so it is off.
 
 % ---------------------------------------------------------------------------
 \section{Teams, goalkeepers and referees}
@@ -301,8 +365,13 @@ per track, so labels never flicker).
   \item \textbf{Stewards:} tracks off the pitch at least half the time (from the pitch positions,
         \S\ref{sec:pitch}) become ``other''.
 \end{itemize}
-On the clip, 63 of 65 tracks are correct (96.9\%; the two errors were stewards before the
-off-pitch rule could use calibrated positions).
+With the stock detector, 63 of 65 tracks are correct (96.9\%; the two errors were stewards
+before the off-pitch rule could use calibrated positions). With the current detector, a by-eye
+review of the track sheet finds about 7--9 of 65 tracks wrong (86--89\%): three ``goalkeepers''
+per team instead of one (outfield players whose median colour became an outlier), a City
+player called referee, and the yellow-kit Liverpool goalkeeper called ``other''. This matters
+downstream: a wrong team turns a pass into an interception. Single tracks can be corrected with
+\code{teams.overrides}.
 
 % ---------------------------------------------------------------------------
 \section{Pitch registration}\label{sec:pitch}
@@ -341,6 +410,14 @@ never lost; the median inlier residual was 0.03\,px, and a loop-closure check be
 of the halfway line 18\,s apart showed about 20\,px of accumulated drift, which is why snapping
 is needed.
 
+\paragraph{Making it fast and lean.} The first version kept every half-resolution frame in
+memory to compute the static-overlay mask before tracking features, which needed about
+3.3\,GB; on a day when the laptop was short of RAM, the operating system paged it to disk and
+the stage took 988\,s instead of 57\,s. It now decodes the clip twice (6\,s per pass): the first
+pass computes the line masks on a thread pool and keeps only the 100 frames sampled for the
+overlay mask; the second computes frame-to-frame motion on the thread pool with only a few
+frames in flight. The output is bit-for-bit identical and the stage takes 21--29\,s.
+
 \subsection{White-line evidence}
 Pitch lines are thin, bright, unsaturated structures on grass: a pixel is a line pixel if its
 morphological top-hat (15\,px element at full resolution) exceeds 35 grey levels, its HSV
@@ -363,8 +440,18 @@ solved coarse to fine ($\tau = 20, 8, 4$\,px) with an analytic Jacobian built fr
 gradient of $D_\tau$ and the derivative of the projective map. A snap is kept only if the line
 match improves and the visible lines move by at most 25\,px (median), so a single bad mask
 cannot throw the pitch away; after a rejected snap the next attempt waits 0.2\,s unless the frame
-fails outright. Snapping is needed in about 9\% of frames. The analytic Jacobian and the
+fails outright. Snapping is needed in about 8--9\% of frames. The analytic Jacobian and the
 retry back-off reduced the stage from 526\,s to 43\,s with unchanged accuracy.
+
+\paragraph{A dedicated solver.} Profiling then showed that 37 of the remaining 44\,s were spent
+inside SciPy's general \code{least\_squares}, mostly in per-call overhead over 729 small
+8-parameter problems. A short Levenberg--Marquardt solver minimises the same soft-$\ell_1$
+objective by iteratively reweighted Gauss--Newton steps (weights $w_i = (1+r_i^2/f^2)^{-1/2}$,
+damping adapted on success and failure, stop at a relative cost decrease below $10^{-4}$), and
+the three maps it samples ($D_\tau$ and its two gradients) are read in one lookup cached per
+parameter vector. The homographies are not identical to SciPy's, so accuracy was measured
+again: 0.45\,m vs 0.47\,m mean error with the clicked anchor and 0.45\,m vs 0.44\,m with the
+automatic one, for 19--28\,s instead of 36--48\,s. SciPy remains available as an option.
 
 \paragraph{Verification and honesty.}
 A frame is \emph{verified} if at least 150 samples are visible and at least 70\% match;
@@ -382,22 +469,24 @@ output: calibrations on 104 frames, 3 visibly broken (all with few keypoints or 
 reprojection error), 0.30\,m mean error on the 15 reference points (our tracker: 0.40\,m), 84\% of
 frames within 20\,px of our tracker, 0.9\,s per frame and 1.9\,GB of peak GPU memory. That is
 too slow and not reliable enough for every frame, but ideal as an anchor. The pipeline runs it
-on one frame every 2\,s (18 frames, 33\,s), alone on the GPU after YOLO, keeps candidates with at
-least 8 keypoints and a reprojection error below 5\,px (14 of 18 on the clip,
-Figure~\ref{fig:autopin}), checks each against the white lines of its own frame and starts from
-the best one. Clicked points, when present, take precedence.
+on sampled frames, alone on the GPU after YOLO, keeps candidates with at least 8 keypoints and a
+reprojection error below 5\,px, checks each against the white lines of its own frame and starts
+from the best one. Clicked points, when present, take precedence. Sampling every 2\,s (18
+frames, 14 passing the gates) and every 4\,s (9 frames, 7 passing, Figure~\ref{fig:autopin})
+gave the same minimap error on the clip (0.45\,m), so the current setting is 4\,s; clips where
+the tracker drifts more may need the denser setting.
 
 \paragraph{Re-anchoring.} The gated candidates are also used during tracking: when the
 tracked pitch fails the line check on a frame that has a candidate, the candidate is snapped and
 used if it matches better, and a repair pass propagates it both ways over the frames that had
-failed. With an automatic anchor at frame 840, backward tracking had drifted over the first
-3.4\,s (90.2\% valid frames); one re-anchor restored 100\% valid, verified frames.
+failed. With an automatic anchor at frame 840 (2\,s sampling), backward tracking had drifted
+over the first 3.4\,s (90.2\% valid frames); one re-anchor restored 100\% valid, verified frames.
 
-\begin{figure}[h]
+\begin{figure}[H]
 \centering
 \begin{tikzpicture}
 \begin{axis}[width=0.47\linewidth, height=5cm, xlabel={keypoints detected}, ylabel={reprojection error (px)},
-  ymin=-1.5, ymax=21, xmin=0, title={PnLCalib candidates (every 2\,s)}, title style={font=\small},
+  ymin=-1.5, ymax=21, xmin=0, title={PnLCalib candidates (every 4\,s)}, title style={font=\small},
   tick label style={font=\scriptsize}, label style={font=\small}]
 \addplot[only marks, mark=*, mark size=2pt, color=city] table[x=n_kp, y=rep, col sep=comma] {data/autopin.csv};
 \draw[dashed, bulb, thick] (axis cs:8,-1.5) -- (axis cs:8,21);
@@ -434,14 +523,30 @@ A$\to$B, with $d$ the distance from A's feet at release to B's feet at first tou
 via the homography, else from player heights): a teammate at $d \geq 3$\,m is a pass, an
 opponent at $d\geq 3$\,m an interception, and anything shorter is not counted (it guards against
 identity switches; tackles were dropped from the product on the user's request). A change across
-more than 1\,s of unknown ball is ignored. On the clip: possession 88.1\% / 11.9\%, passes 7 / 2,
-interceptions 1 / 1, all distances measured on the pitch (3.7--26.5\,m).
+more than 1.5\,s of unknown ball is ignored.
+
+\paragraph{Results against a hand count.} The maintainer counted the clip by hand: passes 7 / 2
+and interceptions 1 / 1 (Man City / Liverpool). The pipeline gives exactly that
+(Figure~\ref{fig:timeline}), with possession 86.7\% / 13.3\% (17.2\,s of the clip loose or
+unknown) and all pass distances measured on the pitch (3.7--26.7\,m). One setting had to move:
+with the current detector the ball is lost for 1.07\,s during Liverpool's interception, just over
+the earlier 1.0\,s limit; any limit from 1.2 to 3.0\,s reproduces the hand count, and the stock
+detector's events are unchanged by it. The hand count has totals, not times, so this compares
+counts per team, not events one by one; and one 34.5\,s clip with 11 events is a small sample.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\linewidth]{../img/timeline.png}
+\caption{Ball control per team over the clip (bars) and the events counted (markers, placed in
+the lane of the team credited with them).}
+\label{fig:timeline}
+\end{figure}
 
 \paragraph{Speed.} Positions are differentiated over a 1\,s window (at least 60\% of it
 observed), smoothed over 0.3\,s and capped at 45\,km/h. On the clip (Figure~\ref{fig:speed}) the
-median is 8.3\,km/h, the 90th percentile 18.3 and the maximum 36.8.
+median is 8.4\,km/h, the 90th percentile 18.5 and the maximum 31.9 (18\,618 samples).
 
-\begin{figure}[h]
+\begin{figure}[H]
 \centering
 \begin{tikzpicture}
 \begin{axis}[ybar, bar width=4pt, width=0.62\linewidth, height=4.6cm, xlabel={speed (km/h)},
@@ -450,57 +555,86 @@ median is 8.3\,km/h, the 90th percentile 18.3 and the maximum 36.8.
 \addplot[fill=city, draw=none] table[x=kmh, y=share, col sep=comma] {data/speed_hist.csv};
 \end{axis}
 \end{tikzpicture}
-\caption{Distribution of player speeds on the development clip (18\,210 samples).}
+\caption{Distribution of player speeds on the development clip (18\,618 samples).}
 \label{fig:speed}
 \end{figure}
 
 \paragraph{Rendering.} Overlays are drawn on the original frames: an ellipse at each player's
 feet in the team colour, the name (or ID) and speed below it as pre-rendered Pillow text sprites,
 a ball marker, a statistics bar (possession, passes, interceptions, updated as the clip plays)
-and a 300\,px minimap in the bottom-left corner. Frames are piped to FFmpeg's \code{h264\_nvenc}
-encoder (preset p5, constant quality 23): 26\,s for the clip.
+and a 300\,px minimap in the bottom-left corner (Figure~\ref{fig:overlay}). Frames are piped to
+FFmpeg's \code{h264\_nvenc} encoder (preset p5, constant quality 23): 26\,s for the clip.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\linewidth]{../img/overlay.png}
+\caption{What the output video shows, at 21.3\,s into the clip. To keep broadcast pixels out of
+the report, the real overlays (same drawing code, same data) are drawn on a plain pitch whose
+lines are placed by that frame's homography; players are grey placeholders in their detected
+boxes.}
+\label{fig:overlay}
+\end{figure}
 
 % ---------------------------------------------------------------------------
 \section{Evaluation}
 
-\begin{table}[h]
+\subsection{Acceptance tests}
+
+\begin{table}[H]
 \centering\small
 \begin{tabularx}{\linewidth}{lLLl}
 \toprule
 Milestone & Test & Measured & Verdict \\
 \midrule
-1 Players & $\geq$95\% of visible players circled (20 frames) & 326/336 = 97.0\% (assistant count) & Pass (aggregate) \\
-2 Teams & $\geq$95\% of tracks on the right team & 63/65 = 96.9\% & Pass \\
-3 Minimap & mean error $\leq$ 2\,m on known points & 0.44\,m automatic, 0.47\,m clicked (15 points, 4 frames, assistant labels; pin frame excluded) & Pass (estimate) \\
-4 Ball & correct in $\geq$80\% of visible frames & 15/19 = 79\% & Just short \\
-5 Events & precision and recall vs a hand count & precision 6/8 on the first version (fixed); recall not measured & Incomplete \\
-6 Finish & 30\,s clip in $\leq$ 60\,s, or real figure stated & 265.5\,s for 34.5\,s & Figure stated \\
+1 Players & $\geq$95\% of visible players circled (20 frames) & YOLO11m: 326/336 = 97.0\% (assistant count); not recounted for the current detector & Pass (YOLO11m) \\
+2 Teams & $\geq$95\% of tracks on the right team & YOLO11m: 63/65 = 96.9\%; current detector: about 86--89\% & Fails (current) \\
+3 Minimap & mean error $\leq$ 2\,m on known points & 0.47\,m clicked anchor, current pipeline; 0.45\,m automatic (15 points, 4 frames, assistant labels; pin frame excluded) & Pass (estimate) \\
+4 Ball & correct in $\geq$80\% of visible frames & current: 14/19 = 74\%; YOLO11m: 15/19 = 79\% & Short \\
+5 Events & compared with a hand count & passes 7/2 and interceptions 1/1, equal to the hand count (totals per team) & Counts match \\
+6 Finish & 30\,s clip in $\leq$ 60\,s, or real figure stated & 153.7\,s for 34.5\,s & Figure stated \\
 \bottomrule
 \end{tabularx}
 \caption{Acceptance tests of the plan, as measured on the development clip.}
 \end{table}
 
-\begin{table}[h]
+\subsection{Speed}
+
+Table~\ref{tab:timing} and Figure~\ref{fig:speedup} compare the first complete version with
+the current one. Both runs start with no caches on the same laptop; the second ran on
+battery power, so it is, if anything, a pessimistic figure. Re-drawing the video with new
+player names (all analysis cached) takes 26\,s.
+
+\begin{table}[H]
 \centering\small
-\begin{tabular}{lr}
+\begin{tabularx}{\linewidth}{Lrr}
 \toprule
-Stage (no caches) & time (s) \\
+Stage (no caches) & first version (s) & current (s) \\
 \midrule
-Detection (YOLO11m, 1280\,px, FP16) & 70.2 \\
-Automatic pin candidates (PnLCalib, 18 frames) & 33.0 \\
-Tracking (BoT-SORT, CPU) & 31.3 \\
-Ball path & 2.9 \\
-Camera motion and line masks & 57.1 \\
-Pitch calibration (tracking + snapping) & 37.8 \\
-Teams & 5.9 \\
-Rejoin, events & 1.0 \\
-Rendering (NVENC) & 26.4 \\
+Detection (YOLO11m $\to$ fine-tuned YOLO11n) & 70.2 & 50.6 \\
+Automatic pin candidates (PnLCalib; 18 $\to$ 9 frames) & 33.0 & \multirow{3}{*}{\shortstack[r]{41.0\\\emph{all three}\\\emph{side by side}}} \\
+Camera motion and line masks & 57.1 & \\
+Ball path & 2.9 & \\
+Tracking (BoT-SORT) & 31.3 & 4.8 \\
+Pitch calibration (tracking + snapping) & 37.8 & 23.2 \\
+Teams & 5.9 & 6.6 \\
+Rejoin, events & 1.0 & 1.0 \\
+Rendering (NVENC) & 26.4 & 26.5 \\
 \midrule
-\textbf{Total} & \textbf{265.5} \\
+\textbf{Total} & \textbf{265.5} & \textbf{153.7} \\
 \bottomrule
-\end{tabular}
+\end{tabularx}
 \caption{End-to-end timing on the RTX 2050 for the 34.5\,s clip.}
+\label{tab:timing}
 \end{table}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\linewidth]{../img/speedup.png}
+\caption{The same two runs as a timeline. GPU video decoding (FFmpeg NVDEC, 17.7\,s against
+6.1\,s for OpenCV on the CPU) and a separate process for the camera stage (no measurable gain)
+were tried and dropped.}
+\label{fig:speedup}
+\end{figure}
 
 % ---------------------------------------------------------------------------
 \section{Technologies}
@@ -508,18 +642,20 @@ Rendering (NVENC) & 26.4 \\
 Table~\ref{tab:tech} lists the software stack; exact versions are pinned in
 \code{requirements.txt} by \code{setup.ps1} after a verified install.
 
-\begin{table}[!h]
+\begin{table}[H]
 \centering\small
 \begin{tabularx}{\linewidth}{lL}
 \toprule
 Area & Technology \\
 \midrule
 Language, runtime & Python 3.12, PyTorch 2.5.1 with CUDA 12.1 \\
-Detection, tracking & Ultralytics 8.4 (YOLO11m; BoT-SORT with sparse-optical-flow motion compensation) \\
-Pitch registration & OpenCV (optical flow, RANSAC, distance transform), SciPy least squares; PnLCalib (HRNet-W48, GPL-2.0-or-later; weights CC BY 4.0) with shapely, lsq-ellipse \\
+Detection, tracking & Ultralytics 8.4 (fine-tuned YOLO11n, or stock YOLO11m; BoT-SORT fed with the camera stage's motion) \\
+Pitch registration & OpenCV (optical flow, RANSAC, distance transform), NumPy (own robust Levenberg--Marquardt; SciPy as an option); PnLCalib (HRNet-W48, GPL-2.0-or-later; weights CC BY 4.0) with shapely, lsq-ellipse \\
+Concurrency & Python thread pools (independent stages side by side; per-frame camera work) \\
 Data & pandas and Parquet (pyarrow) for every stage cache, YAML configuration \\
-Rendering & Pillow text sprites, OpenCV drawing, FFmpeg 9.1 with NVENC \\
+Rendering & Pillow text sprites, OpenCV drawing, FFmpeg with NVENC \\
 Application & Streamlit 1.69, streamlit-image-coordinates, custom CSS (scoreboard visual system) \\
+Deployment & Windows install script (\code{setup.ps1}) or Docker: Python 3.12 slim image, NVIDIA GPU through Docker's GPU support, footage and weights mounted from the host \\
 Training & Kaggle notebooks (pitch keypoints; SoccerNet detector) \\
 \bottomrule
 \end{tabularx}
@@ -532,16 +668,26 @@ Training & Kaggle notebooks (pitch keypoints; SoccerNet detector) \\
 
 \begin{itemize}[leftmargin=*,itemsep=2pt]
   \item \textbf{Human labels.} The minimap, ball and player tests rest on assistant labels;
-        repeating them with person-made labels (tools provided) is the first step, as is a hand
-        count of events to measure recall.
-  \item \textbf{Speed.} 265\,s for a 34.5\,s clip misses the 60\,s goal. The camera stage (57\,s)
-        decodes the video a second time; merging it with detection, running PnLCalib in FP16
-        (395\,ms vs 600\,ms per frame in the trial), and a lighter detector would each help.
-  \item \textbf{Identity.} 31 IDs for about 25 players. Appearance re-identification
-        embeddings (DeepSORT-style) or shirt-number recognition would join the remaining
-        fragments more reliably than motion gates alone.
-  \item \textbf{Ball.} A detector trained for the ball at high resolution (or crop-based
-        refinement around the predicted path) is needed to pass the 80\% target reliably.
+        repeating them with person-made labels (tools provided) is the first step. The event
+        hand count has totals only; timed labels would give per-event precision and recall.
+  \item \textbf{Speed.} 153.7\,s for a 34.5\,s clip still misses the 60\,s goal. What remains is
+        detection (51\,s), the side-by-side block (41\,s, set by PnLCalib's start-up and
+        per-frame cost), rendering (26\,s) and calibration (23\,s). Next steps: a TensorRT
+        build of the detector, PnLCalib in FP16 (395\,ms vs 600\,ms per frame in the trial, but
+        keypoints moved by about 1.3\,px), and drawing the overlays on a thread pool.
+  \item \textbf{Teams with the lighter detector.} The fine-tuned detector made colour-based team
+        labels worse (86--89\%). Either its boxes need a different torso crop, or its role classes
+        need a better-trained head before they can help; until then YOLO11m remains the accurate
+        choice.
+  \item \textbf{Identity.} 36 IDs for about 25 players (31 with YOLO11m). Appearance
+        re-identification embeddings (DeepSORT-style) or shirt-number recognition would join the
+        remaining fragments more reliably than motion gates alone.
+  \item \textbf{Ball and events.} A detector trained for the ball at high resolution (or
+        crop-based refinement around the predicted path) is needed to pass the 80\% target.
+        Events could move from ``closeness to the feet'' to detected touches (sudden changes of
+        the ball's velocity on the pitch), with a flag for balls in the air and possession
+        decided over the whole clip at once, as the ball path already is; learned action
+        spotting (SoccerNet ball action spotting) is a further option to evaluate.
   \item \textbf{Registration.} PnLCalib could be fused per frame in a filter rather than used
         as anchors only; lens distortion (as in BroadTrack) is ignored; generalisation to other
         stadiums, camera angles and cut-heavy broadcasts is untested (a cut currently breaks
@@ -557,7 +703,10 @@ measured against its own acceptance test and the system refuses to show what it 
 The main technical lesson came from pitch registration: a confident but wrong learned model was
 worse than no model, while a classical temporal approach (camera motion, white-line evidence,
 robust snapping, explicit verification) anchored by a strong modern calibration method gives
-sub-metre accuracy on every frame of the development clip.
+sub-metre accuracy on almost every frame of the development clip. The second lesson came from
+speed: profiling before optimising showed that most of the time went into work done twice
+(decoding and camera motion) or into overhead (a general solver on tiny problems), not into
+the neural networks, and each fix was kept only after its effect on accuracy was measured.
 
 % ---------------------------------------------------------------------------
 \begin{thebibliography}{99}\small
