@@ -45,10 +45,19 @@ def eval_minimap(video: str, cfg: dict, target_m: float) -> int:
     L, W = cfg["pitch"]["length"], cfg["pitch"]["width"]
     true_xy = {n: (x, y) for n, x, y in landmarks(L, W)}
 
+    # The frame the calibration was clicked on is not an independent test.
+    anchor_path = os.path.join(cfg["paths"]["output_dir"], name, "calib.json")
+    anchor_frame = None
+    if os.path.exists(anchor_path):
+        with open(anchor_path, "r", encoding="utf-8") as f:
+            anchor_frame = int(json.load(f)["frame"])
+        if str(anchor_frame) in gt:
+            print(f"excluding frame {anchor_frame}: the calibration was clicked on it")
+
     rows, uncovered = [], []
     for fkey, pairs in sorted(gt.items(), key=lambda kv: int(kv[0])):
         fi = int(fkey)
-        if not pairs:
+        if not pairs or fi == anchor_frame:
             continue
         if fi not in homs.index or not homs.at[fi, "valid"]:
             uncovered.append((fi, len(pairs)))
@@ -66,6 +75,7 @@ def eval_minimap(video: str, cfg: dict, target_m: float) -> int:
                          bool(homs.at[fi, "filled"])))
 
     df = pd.DataFrame(rows, columns=["frame", "landmark", "error_m", "filled"])
+    gt = {k: v for k, v in gt.items() if int(k) != anchor_frame}
     n_frames = sum(1 for v in gt.values() if v)
     print(f"ground truth: {sum(len(v) for v in gt.values())} points in {n_frames} frames")
     print(f"covered: {df.frame.nunique()} frames / {len(df)} points; "
