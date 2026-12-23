@@ -1,163 +1,212 @@
 # footall-analytics
 
-Turn a short wide-angle football clip into an annotated video and a few
-honest statistics, locally on a laptop GPU (built and measured on an NVIDIA
-RTX 2050, 4 GB, Windows).
+Give it a short football clip filmed by a normal TV camera. It gives you back the
+same clip with every player circled in their team colour, their ID and speed,
+the ball marked, a live score bar for possession, passes and interceptions, and
+a small map of the pitch showing where everyone is. It runs on your own laptop
+(built and measured on an NVIDIA RTX 2050 with 4 GB of memory).
 
-On the video: a team-coloured ellipse under every player with their ID (or
-the name you give them) and speed, a ball marker, a live stats bar
-(possession, passes, interceptions) and a minimap of player positions. A web
-app lets you upload a clip, pin the pitch (automatic, or 4 clicks), watch it
-being processed, name players and re-draw.
+![What the output video shows](docs/img/overlay.png)
 
-> **Status:** all six milestones of [`docs/PLAN.md`](docs/PLAN.md) have been
-> worked through. The table below says which pass, which fall short, and
-> which rest on estimated labels. Nothing here is estimated unless it says so.
-> A full technical report is in [`docs/report/report.pdf`](docs/report/report.pdf);
-> it describes the pipeline before the speed work and detector switch below.
+*What the video shows. This picture redraws the real overlays from a real run on
+a plain pitch, so no TV footage is published here. In the real output, they sit
+on top of the match.*
 
-## Quick start (Windows)
+A web app lets you upload a clip, pin the pitch (automatically or with 4
+clicks), watch the progress, then name players and redraw the video.
+
+A full technical report is in [`docs/report/report.pdf`](docs/report/report.pdf).
+
+---
+
+## Run it
+
+### With Docker (any machine with an NVIDIA GPU)
+
+```bash
+docker compose build          # once; downloads Python, PyTorch and the other libraries
+docker compose up             # web app on http://localhost:8501
+docker compose run --rm app python analyze.py data/match.mp4   # command line, no web app
+```
+
+You need the NVIDIA driver and Docker with GPU support: Docker Desktop with
+WSL 2 on Windows, or the NVIDIA Container Toolkit on Linux. Your clips
+(`data/`), the model weights (`models/`), PnLCalib (`third_party/`) and the
+results (`outputs/`) stay on your disk. They are mounted into the container,
+not copied into the image.
+
+### On Windows, without Docker
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File .\setup.ps1     # venv, CUDA PyTorch, deps, FFmpeg/NVENC check
+powershell -ExecutionPolicy Bypass -File .\setup.ps1     # Python env, PyTorch with CUDA, FFmpeg check
 .\.venv\Scripts\python.exe tools\get_pnlcalib.py         # optional: automatic pitch pin (~530 MB, asks first)
 powershell -ExecutionPolicy Bypass -File .\run_app.ps1   # web app on http://localhost:8501
+.\.venv\Scripts\python.exe analyze.py data\match.mp4      # or the command line
 ```
 
-Command line, no UI:
+Results land in `outputs\match_annotated.mp4` and `outputs\match_stats.json`.
 
-```powershell
-.\.venv\Scripts\python.exe analyze.py data\match.mp4
-# -> outputs\match_annotated.mp4 and outputs\match_stats.json
-.\.venv\Scripts\python.exe tools\calibrate.py data\match.mp4   # optional: pin the pitch by hand
-```
+**Before the first run:**
 
-Requirements: an NVIDIA GPU with CUDA (there is no CPU fallback, by design),
-Python 3.12 (3.14 has no CUDA PyTorch wheels), and FFmpeg with NVENC
-(`winget install Gyan.FFmpeg`).
+- **Detector weights.** `models/player_detector.pt` is not in the repo. Train it
+  with `notebooks/train_player_detector.ipynb`, or switch `detect` in
+  `config.yaml` to the stock YOLO11m settings described there (downloaded
+  automatically).
+- **A GPU is required.** There is no silent fall-back to the processor: without
+  CUDA the tool stops and says why.
 
-The detector weights (`models/player_detector.pt`) are not in the repo. On a
-fresh clone, train them with `notebooks/train_player_detector.ipynb`, or
-switch `detect` in `config.yaml` to the stock YOLO11m settings given in its
-comments (downloaded automatically by Ultralytics).
+---
 
 ## How it works
 
-Three cached stages; each reruns only when its settings in
-[`config.yaml`](config.yaml) or its input change.
+![The pipeline](docs/img/pipeline.png)
 
-| Stage | What | Where |
-|---|---|---|
-| 1 · GPU | Players and ball (YOLO11n fine-tuned on football, 1280 px, FP16; stock YOLO11m in `config.yaml` comments) | `src/detect.py` |
-| 1 · GPU | Automatic pitch pin: PnLCalib on one frame every 4 s (alone on the GPU, after YOLO) | `src/autopin.py` |
-| 2 · CPU | Camera motion frame to frame + white pitch-line masks (thread pool, at the same time as the pin and the ball path) | `src/camera.py` |
-| 2 · CPU | Ball path: one consistent chain through all candidates, short gaps filled, long gaps left *unknown* | `src/ball.py` |
-| 2 · CPU | BoT-SORT tracking; camera motion comes from the camera stage, so the video is not read again | `src/track.py` |
-| 2 · CPU | Pitch homography per frame: start from the pin, carry it with the camera motion, snap onto the white lines, re-anchor on PnLCalib frames where it drifts; frames that fail the line check hide their minimap dots | `src/calib.py` |
-| 2 · CPU | Teams, goalkeepers, referees from torso colour (k-means, one vote per track); stewards dropped by an off-pitch rule | `src/teams.py` |
-| 2 · CPU | Rejoining tracks broken by occlusion into one ID per player | `src/rejoin.py` |
-| 2 · CPU | Ball control, possession, passes, interceptions (distances measured on the pitch) | `src/events.py` |
-| 2 · CPU | Speed in km/h from pitch positions | `src/speed.py` |
-| 3 | Overlays drawn on the original frames, encoded with NVENC | `src/render.py` |
+The clip goes through six steps. Each step saves its result, so changing one
+setting re-runs only the steps after it.
 
-**Pitch pin precedence** (`outputs/<name>/calib.json`): your clicked points
-win; `{"mode": "off"}` turns the minimap off; no file means automatic
-(PnLCalib). Without PnLCalib installed, the app asks for 4 clicks.
+1. **Find people and the ball.** A YOLO neural network looks at every frame and
+   draws boxes around players, referees and the ball.
+2. **Three jobs at the same time:**
+   - **Camera motion (2a).** The TV camera pans and zooms. By following small
+     details from frame to frame, the tool measures how the picture moves, and it
+     marks the white pitch lines in every frame.
+   - **Pin the pitch (2b).** To draw a map, the tool must know where the pitch
+     is. PnLCalib, a published neural network, recognises pitch lines and corners
+     on a few frames (one every 4 s). You can also click 4 points yourself.
+   - **Ball path (2c).** The ball detector also fires on socks, line crossings
+     and boots. The tool picks the one path through all those guesses that a real
+     ball could follow. Where it can't tell, it says "unknown" instead of
+     guessing.
+3. **Follow players.** Boxes are linked from frame to frame (BoT-SORT), using the
+   camera motion from 2a so a pan doesn't confuse it.
+4. **Map to the pitch.** Starting from the pin, the pitch is carried along with
+   the camera motion and nudged back onto the white lines whenever it drifts.
+   Every frame is checked. If the drawn pitch doesn't sit on the real lines, the
+   map hides its dots for that frame instead of showing wrong positions.
+5. **Teams, IDs and events.** Shirt colours split players into two teams;
+   referees (dark kits) and goalkeepers (odd colours) are handled by rules.
+   Broken tracks of one player are joined into one ID. Then come possession,
+   passes, interceptions and speed.
+6. **Draw the video.** Overlays are drawn on the original frames and encoded on
+   the GPU (NVENC).
 
-Every threshold lives in `config.yaml`, with times in seconds.
+### The two ideas that matter most
 
-## Results on the development clip
+**A pitch map you can trust.** A trained "find the corners" model was tried
+first. It was confidently wrong, off by 7 m on average, so it was dropped. The
+working approach pins the pitch once, follows the camera, and keeps checking
+the result against the white paint. The chart below shows that check for every
+frame of the test clip.
 
-Clip: Manchester City vs Liverpool, 34.5 s, 1080p, 30 fps (the clip itself is
-not in the repo). "Claude's labels" means the ground truth was marked by eye
-from still frames by Claude Code, not by a person; treat those as estimates.
+![How well the pitch fits the lines](docs/img/pitch_fit.png)
 
-| Milestone | Test from the plan | Measured | Verdict |
+**Passes from who has the ball.** A player "has" the ball when it stays close to
+their feet for a moment. When the ball moves from one player to another, it's a
+pass if they're team-mates and an interception if they're opponents. Very short
+touches, duels and moments when the ball is lost for a long time are not
+counted.
+
+![How passes are counted](docs/img/ball_control.png)
+
+---
+
+## Results on the test clip
+
+Clip: Manchester City vs Liverpool, 34.5 s, 1080p, 30 frames per second. The
+clip isn't in the repo. Some reference answers were marked by eye by Claude
+Code, the AI assistant that wrote most of the code, and not by a person. Those
+results are labelled "Claude's labels" and should be treated as estimates.
+
+![Who had the ball, and when](docs/img/timeline.png)
+
+| What | Goal | Result | Verdict |
 |---|---|---|---|
-| 0 Setup | PyTorch sees the RTX 2050; no Claude line in commits | Yes; yes | Pass |
-| 1 Players | ≥ 95% of visible players circled, 20 frames | Stock YOLO11m: 326 / 336 = **97.0%** (Claude's count). **Not recounted with the fine-tuned detector now in use** | Pass for YOLO11m; unmeasured for the current detector |
-| 2 Teams | ≥ 95% of tracks on the right team, no flicker | Stock YOLO11m: 63 / 65 = **96.9%**. Current detector: about **7–9 of 65 tracks wrong (86–89%)** by eye on the team sheet: 6 "goalkeepers" instead of 2, a City player called referee, the Liverpool keeper called "other" | **Fails with the current detector** |
-| 3 Minimap | Known pitch points within 2 m on average | Current pipeline, the maintainer's 4-click pin (frame 540): **0.47 m** mean, 1.75 m max, minimap valid in 99.9% of frames. Automatic pin (previous detector): 0.45 m. 15 points in 4 frames, Claude's labels | Pass on Claude's labels; **labels marked by a person still to come** |
-| 4 Ball | Ball correct in ≥ 80% of frames where visible | Current detector: 14 / 19 = **74%**; stock YOLO11m: 15 / 19 = 79% (Claude's labels) | Short |
-| 5 Events | Compared with a hand count; precision and recall reported | Maintainer's hand count: passes 7 / 2, interceptions 1 / 1. Pipeline: **7 / 2 and 1 / 1**, with both detectors (after raising `events.max_ball_missing_seconds` from 1.0 to 1.5 s: the current detector loses the ball for 1.07 s during one interception). The hand count has no times, so this compares totals per team, not event by event | Counts match; per-event precision/recall needs timed labels |
-| 6 Finish | 30 s clip in ≤ 60 s, or the README states the real figure | See *Speed* below | Real figure stated |
+| Players found | 95% of visible players | **97.0%** with stock YOLO11m (Claude's count); not recounted with the current detector | Pass for YOLO11m |
+| Team colours right | 95% of players | **96.9%** with YOLO11m; about **86–89%** with the current detector (by eye) | **Fails with the current detector** |
+| Pitch map accuracy | within 2 m on average | **0.47 m** (pin by clicks), **0.45 m** (automatic pin); map shown in 99.9% of frames (Claude's labels) | Pass |
+| Ball found | 80% of frames | **74%** (current detector), 79% (YOLO11m) (Claude's labels) | Short |
+| Passes and interceptions | match a hand count | **7 / 2 passes, 1 / 1 interceptions**, same as the maintainer's hand count | Counts match |
+| Speed | 30 s clip in 60 s | **153.7 s** for the 34.5 s clip | Real figure stated |
 
-Current output on the clip (fine-tuned detector): possession 86.7% / 13.3%,
-passes 7 / 2, interceptions 1 / 1 (Man City / Liverpool); 65 raw tracks
-rejoined into 36 player IDs (31 with stock YOLO11m; about 25 real players).
+Other numbers from the same run: possession 86.7% / 13.3%; 36 player IDs for
+about 25 real players (31 with YOLO11m).
 
 ### Speed
 
-Measured end-to-end on the RTX 2050, no caches, 34.5 s clip, laptop on
-battery: **153.7 s**. Detect 50.6 s; then side by side: automatic pin,
-camera motion (29.2 s) and ball path (6.7 s), 41.0 s together; track 4.8 s,
-pitch calibration 23.2 s, teams 6.6 s, render 26.5 s; rejoin and events about
-1 s. Still misses the plan's 60 s goal for a 30 s clip. Reruns reuse the
-cached stages: re-drawing with new player names took 26.0 s.
+![Before and after the speed work](docs/img/speedup.png)
 
-Before the speed work it was 265.5 s (stock YOLO11m, everything one after
-another). What changed, each measured on its own:
+A full run with nothing saved from before went from **265.5 s to 153.7 s**.
+Redrawing the video after naming players takes 26 s. What changed, each
+measured on its own:
 
-| Change | Before | After | Effect on results |
-|---|---|---|---|
-| Camera stage on a thread pool, two decoding passes instead of every frame in memory (it needed 3.3 GB and took 988 s when the laptop ran short of RAM) | 57.1 s | 21–29 s | Identical output |
-| Pin, camera motion and ball path at the same time | one after another | 41.0 s for all three | None |
-| Tracking reuses the camera stage's motion instead of its own optical flow | 31–36 s | 5–12 s | 33 vs 32 player IDs in a like-for-like test (stock detector) |
-| Own robust Levenberg–Marquardt for the line snap instead of SciPy's `least_squares` | 36–48 s | 19–28 s | Minimap 0.45 vs 0.47 m (clicked pin), 0.45 vs 0.44 m (automatic) |
-| PnLCalib every 4 s instead of 2 s | 18 frames | 9 frames | Same minimap on this clip; half as many re-anchor candidates |
-| Fine-tuned YOLO11n instead of YOLO11m | 70.2 s | 50.6 s | Ball 74% vs 79%, team labels worse, 36 vs 31 IDs (see table above) |
-
-Tried and dropped: GPU video decoding (FFmpeg NVDEC, 17.7 s vs 6.1 s for
-OpenCV on the CPU) and running the camera stage in its own process (no
-measurable gain). This OpenCV build has no CUDA, and the snap solver's
-problems are too small for the GPU.
-
-### Things that were tried and not kept
-
-| Tried | Measured | Decision |
+| Change | Time | Effect on results |
 |---|---|---|
-| Pitch-landmark model trained on Kaggle (YOLO11m-pose, 222 images, pose mAP50 0.558) | **6.9 m** mean error; keypoints 40–600 px off at 0.97+ confidence | Off (`pitch.enabled: false`); replaced by pin + tracking |
-| Pooling that model's guesses over all frames, or snapping them onto the lines | 18% RANSAC inliers; best fit 31% of lines matched | Rejected |
-| Using the fine-tuned detector's goalkeeper / referee classes for roles | Linesmen called "player"; with the goalkeeper class alone still 6 "goalkeepers" | Off (`role_classes: {}`) |
+| Camera step uses all processor cores and no longer keeps the whole clip in memory (it once took 988 s when the laptop ran low on RAM) | 57 s → 21–29 s | None (identical output) |
+| Pin, camera motion and ball path run at the same time | 3 steps → 41 s together | None |
+| Tracking reuses the camera motion instead of measuring it again | 31–36 s → 5–12 s | 33 vs 32 player IDs |
+| A small dedicated solver for pitch snapping, instead of a general one | 36–48 s → 19–28 s | Map 0.45 vs 0.47 m |
+| PnLCalib every 4 s instead of every 2 s | 18 → 9 frames | Same map on this clip |
+| Fine-tuned YOLO11n instead of YOLO11m (maintainer's choice) | 70 s → 51 s | Ball 74% vs 79%, team colours worse, 36 vs 31 IDs |
 
-### Known limits (read these)
+Tried and dropped: decoding the video on the GPU (17.7 s against 6.1 s on the
+processor), and running the camera step in a separate process (no gain).
 
-- **Team labels are worse with the current detector** (about 86–89% of tracks
-  right, by eye, against 96.9% with stock YOLO11m): extra "goalkeepers", a
-  player called referee. A wrong team turns a pass into an interception. Fix
-  one track by hand with `teams.overrides` in `config.yaml`, or go back to
-  YOLO11m.
-- **The ball** is found in 74% of the checked frames (target 80%); hand-overs
-  across a ball gap longer than 1.5 s are not counted as events.
-- **Minimap test labels are Claude's.** To measure it properly, click your own:
-  `tools\annotate_landmarks.py data\match.mp4`, then `tools\evaluate.py minimap data\match.mp4`
-  (the frame the pitch was pinned on is excluded automatically).
-- **Event counts match a hand count on one clip only** (totals, not timed
-  events), with about 11 events in all. For event-by-event precision and
-  recall, write timed labels to `data/match_events_gt.json` (see
-  `tools/evaluate.py`) and run `python tools/evaluate.py events data/match.mp4`.
-- **Player IDs:** about 25 different players appear but there are 36 IDs, so
-  some players still have two. Give those IDs the same name in the app and
-  they become one label.
-- **PnLCalib alone is not used per frame:** in its trial it gave no answer on 4
-  of 108 frames and a broken one on 3; it only starts and re-anchors the tracker.
+---
 
-## Checking the results yourself
+## Limits (read these)
+
+- **Team colours are worse with the current detector.** About 7–9 of 65 tracks
+  are wrong: extra "goalkeepers", and one City player called referee. A wrong
+  team turns a pass into an interception. Fix a single track with
+  `teams.overrides` in `config.yaml`, or go back to YOLO11m.
+- **The ball** is found in 74% of the checked frames. A hand-over across a gap of
+  more than 1.5 s without the ball isn't counted.
+- **The checks use Claude's labels.** To check the map yourself, click your own
+  points with `tools\annotate_landmarks.py data\match.mp4`, then run
+  `tools\evaluate.py minimap data\match.mp4`.
+- **One clip only.** Pass counts match the hand count on one 34.5 s clip (about
+  11 events), by total and not event by event. Other stadiums, camera angles and
+  clips with cuts are untested.
+- **Player IDs:** about 25 players but 36 IDs. Give two IDs the same name in the
+  app and they become one label.
+
+## What's next
+
+- **Faster:** a TensorRT build of the detector, PnLCalib at half precision, and
+  drawing frames in parallel.
+- **Better teams with the light detector:** a different shirt crop for its boxes,
+  or a better-trained goalkeeper and referee head.
+- **Ball and events:** a detector trained for the ball at high resolution. Events
+  detected from touches, meaning sudden changes in the ball's speed, rather than
+  closeness to the feet, with high balls flagged. Possession decided over the
+  whole clip at once.
+- **Fewer broken IDs:** recognising players by appearance or shirt number, not only
+  by movement.
+- **Proper test labels:** pitch points, ball positions and timed events marked by a
+  person, on more than one clip.
+
+---
+
+## Check the results yourself
 
 ```powershell
-.\.venv\Scripts\python.exe tools\sample_frames.py data\match.mp4      # 20 check frames
-.\.venv\Scripts\python.exe tools\team_sheet.py data\match.mp4         # one crop per track, by team
-.\.venv\Scripts\python.exe tools\annotate_landmarks.py data\match.mp4 # click pitch points (minimap test)
+.\.venv\Scripts\python.exe tools\sample_frames.py data\match.mp4      # 20 frames to look at
+.\.venv\Scripts\python.exe tools\team_sheet.py data\match.mp4         # one picture per player, by team
+.\.venv\Scripts\python.exe tools\annotate_landmarks.py data\match.mp4 # click pitch points
 .\.venv\Scripts\python.exe tools\evaluate.py minimap|ball|events data\match.mp4
+.\.venv\Scripts\python.exe docs\img\make_figures.py                   # rebuild the pictures above
 ```
+
+Every setting lives in [`config.yaml`](config.yaml), with times in seconds.
+Pitch pin rules (`outputs/<name>/calib.json`): your clicked points win;
+`{"mode": "off"}` turns the map off; no file means automatic (PnLCalib).
 
 ## Training the models (Kaggle)
 
-- `notebooks/train_pitch_keypoints.ipynb`: the pitch-landmark model (run; not used, see above).
-- `notebooks/train_player_detector.ipynb`: a football detector on SoccerNet
-  (run; in use, `models/player_detector.pt`). Weights trained on SoccerNet
-  data stay local, so a fresh clone needs this notebook run, or the stock
-  YOLO11m settings in `config.yaml`.
+- `notebooks/train_player_detector.ipynb`: the football detector in use
+  (`models/player_detector.pt`), trained on SoccerNet. The weights stay local.
+- `notebooks/train_pitch_keypoints.ipynb`: the pitch-corner model that was tried
+  and dropped (7 m error).
 
 ## Credits and licences
 
@@ -168,8 +217,7 @@ problems are too small for the GPU.
   GPLv3 terms with this AGPL-3.0 project; weights CC BY 4.0). Not bundled:
   `tools/get_pnlcalib.py` fetches it into `third_party/` and `models/pnlcalib/`.
 - Pitch keypoint data: [Football pitch keypoints detection](https://www.kaggle.com/datasets/danielmachniak/football-pitch-keypoints-detection)
-  by Daniel Machniak on Kaggle (MIT), in the 32-point layout of Roboflow's
-  football-field-detection dataset.
+  by Daniel Machniak on Kaggle (MIT).
 - Fonts: Big Shoulders Display and Barlow, SIL Open Font License 1.1
   (`static/fonts/OFL-NOTICE.txt`).
 - Broadcast footage is not included and must not be published without permission.
