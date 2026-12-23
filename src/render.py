@@ -172,11 +172,17 @@ def run_render(video_path: str, tracks: pd.DataFrame, cfg: dict[str, Any],
             frame_idx += 1
             if progress is not None:
                 progress(frame_idx, info.n_frames)
+    except BrokenPipeError:
+        pass                      # FFmpeg stopped early: its own error is reported below
     finally:
         cap.release()
         if proc.stdin:
-            proc.stdin.close()
-        _, err = proc.communicate()
+            try:
+                proc.stdin.close()
+            except BrokenPipeError:
+                pass
+        err = proc.stderr.read() if proc.stderr else b""
+        proc.wait()
         if proc.returncode != 0:
             raise RuntimeError(
                 f"FFmpeg/NVENC encode failed (exit {proc.returncode}):\n"

@@ -34,6 +34,12 @@ WSL 2 on Windows, or the NVIDIA Container Toolkit on Linux. Your clips
 results (`outputs/`) stay on your disk. They are mounted into the container,
 not copied into the image.
 
+Tested on the RTX 2050 laptop (Docker Desktop, WSL 2): the container sees the
+GPU, the NVENC encoder works, the web app answers, and a full run gives the
+same passes, interceptions and possession as the Windows install. It's slower
+there: detection 87 s, the side-by-side step 108 s and drawing 46–50 s, against
+51 s, 41 s and 26 s natively. The image is 10.5 GB, mostly PyTorch and CUDA.
+
 ### On Windows, without Docker
 
 ```powershell

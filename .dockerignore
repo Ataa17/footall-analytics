@@ -1,0 +1,21 @@
+# Never bake footage, weights, third-party code or results into the image:
+# they are mounted at run time (docker-compose.yml).
+.git
+.venv
+.claude
+.impeccable
+data
+models
+outputs
+third_party
+notebooks
+docs
+*.pt
+*.pth
+*.onnx
+*.engine
+*.mp4
+*.mov
+*.mkv
+**/__pycache__
+*.log

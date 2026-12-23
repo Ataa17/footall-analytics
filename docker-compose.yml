@@ -1,0 +1,20 @@
+# docker compose up  ->  web app on http://localhost:8501 (GPU required)
+services:
+  app:
+    build: .
+    image: footall-analytics:latest
+    ports:
+      - "8501:8501"
+    volumes:
+      - ./data:/app/data                # your clips (never inside the image)
+      - ./models:/app/models            # detector + PnLCalib weights
+      - ./outputs:/app/outputs          # annotated videos, stats, caches
+      - ./third_party:/app/third_party  # PnLCalib code (tools/get_pnlcalib.py)
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu, compute, utility, video]
+    shm_size: "1gb"
