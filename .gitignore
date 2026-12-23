@@ -66,3 +66,5 @@ docs/report/*.aux
 docs/report/*.log
 docs/report/*.out
 docs/report/*.toc
+# report chart data: small tables of measured numbers, no footage
+!docs/report/data/
