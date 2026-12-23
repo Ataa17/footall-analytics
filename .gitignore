@@ -60,3 +60,9 @@ scratch/
 
 # PnLCalib checkout (GPL-2.0-or-later), fetched by tools/get_pnlcalib.py
 third_party/
+
+# LaTeX build files
+docs/report/*.aux
+docs/report/*.log
+docs/report/*.out
+docs/report/*.toc
