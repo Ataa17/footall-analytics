@@ -89,7 +89,9 @@ def diagram(length: float, width: float, done: set[str], armed: bool) -> Image.I
         cx, cy = to_px(x, y)
         if name in done:
             d.ellipse([cx - 8, cy - 8, cx + 8, cy + 8], fill=BULB, outline=PLATE, width=2)
-            d.text((cx + 9, cy - 19), str(i + 1), fill=BULB, font=f)
+            label = str(i + 1)
+            tx = cx + 9 if cx < DIAGRAM_W - 30 else cx - 9 - d.textlength(label, font=f)
+            d.text((tx, cy - 19), label, fill=BULB, font=f)
         else:
             r = 8 if armed else 6
             d.ellipse([cx - r, cy - r, cx + r, cy + r], fill=PLATE, outline=BONE if armed else (143, 166, 154), width=2)

@@ -29,7 +29,9 @@ import pandas as pd
 import yaml
 
 from src.ball import run_ball
-from src.calib import load_anchor, run_calibration
+from src.autopin import available as autopin_available
+from src.autopin import choose_anchor, gated_candidates, run_autopin_candidates
+from src.calib import anchor_mode, load_anchor, run_calibration
 from src.camera import run_camera
 from src.detect import run_detection
 from src.events import run_events
@@ -58,7 +60,9 @@ def paths_for(video: str, cfg: dict) -> dict[str, str]:
          ("detections", "tracks", "teams", "keypoints", "homography", "positions", "ball")}
     p.update(name=name, work=work, names=os.path.join(work, "names.json"),
              camera=os.path.join(work, "camera.npz"),            # camera motion + line masks
-             anchor=os.path.join(work, "calib.json"),            # clicked pitch points
+             anchor=os.path.join(work, "calib.json"),            # clicked pitch points / off
+             autopin=os.path.join(work, "autopin.parquet"),      # PnLCalib candidates
+             anchor_used=os.path.join(work, "anchor_used.json"), # how the pitch was pinned
              thumb=os.path.join(work, "calib_frame.jpg"),
              players=os.path.join(work, "players.parquet"),     # tracks, one ID per player
              roles=os.path.join(work, "roles.parquet"),         # team/role per player ID
@@ -127,6 +131,15 @@ def run_pipeline(video: str, cfg: dict, force: bool = False, stage: str = "all",
     kps = run_landmarks(video, cfg, p["keypoints"], force=force,
                         progress=lambda i, n: say("Finding the pitch lines", i / n))
     timer.lap("landmarks")
+    # Automatic pitch pin candidates (PnLCalib), only when not pinned by hand.
+    mode = anchor_mode(p["anchor"]) if cfg["calibration"].get("enabled", True) else "off"
+    cands = None
+    # Also with clicked points: the candidates re-anchor the tracker where it drifts.
+    if mode != "off" and autopin_available(cfg):
+        say("Finding the pitch lines", 0.0)
+        cands = run_autopin_candidates(video, cfg, p["autopin"], force=force,
+                                       progress=lambda f: say("Finding the pitch lines", f))
+        timer.lap("autopin")
     if last < STAGES.index("track"):
         return res
 
@@ -138,20 +151,33 @@ def run_pipeline(video: str, cfg: dict, force: bool = False, stage: str = "all",
     ball = run_ball(video, detections, cfg, p["ball"], p["detections"], force=force)
     timer.lap("ball")
     homs = None
-    if cfg["calibration"].get("enabled", True) and load_anchor(p["anchor"]) is not None:
+    anchor = load_anchor(p["anchor"]) if mode == "user" else None
+    if anchor is not None or cands is not None:
         say("Mapping the pitch", 0.0)
         cam = run_camera(video, detections, cfg, p["camera"], p["detections"], force=force,
                          progress=lambda f: say("Mapping the pitch", 0.8 * f))
         timer.lap("camera")
         say("Mapping the pitch", 0.8)
-        homs = run_calibration(video, cam, p["anchor"], info, cfg, p["homography"],
-                               p["camera"], force=force)
+        good = gated_candidates(cands, cam, cfg)
+        if anchor is None:                       # automatic pin
+            anchor = choose_anchor(good, 0 if cands is None else len(cands))
+        res["anchor"] = anchor
+        with open(p["anchor_used"], "w", encoding="utf-8") as f:   # for the app's notes
+            json.dump({k: v for k, v in (anchor or {"source": "none"}).items()
+                       if k != "homography"} | {"reanchor_candidates": len(good)}, f)
+        homs = run_calibration(video, cam, anchor, info, cfg, p["homography"],
+                               p["camera"], force=force, reanchors=good)
     elif kps is not None:   # landmark model only (off by default: it failed its test)
         say("Mapping the pitch", 0.5)
         homs = run_homography(video, kps, cfg, p["homography"], p["keypoints"], force=force)
     else:
-        print("[calib] no clicked pitch points - minimap off, speeds approximate. "
-              "Click 4 points in the app or run tools/calibrate.py.")
+        why = {"off": "turned off for this clip",
+               "auto": "not pinned, and automatic pinning (PnLCalib) is not installed"}.get(mode, "")
+        print(f"[calib] minimap off ({why}) - speeds approximate. "
+              "Pin it in the app or run tools/calibrate.py.")
+        for stale in (p["homography"], p["anchor_used"]):
+            if os.path.exists(stale):
+                os.remove(stale)
     positions = run_positions(tracks, homs, cfg)
     if positions is not None:
         # Rewrite only on change, so the teams cache stays valid.

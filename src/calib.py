@@ -34,21 +34,43 @@ from .camera import unpack
 from .pitch import landmarks, pitch_lines
 
 
-def load_anchor(path: str) -> dict | None:
+def anchor_mode(path: str) -> str:
+    """'user' (4+ clicked points), 'off' (no minimap), or 'auto' (no file:
+    pin automatically with PnLCalib when it is installed)."""
     if not os.path.exists(path):
-        return None
+        return "auto"
     with open(path, "r", encoding="utf-8") as f:
         a = json.load(f)
-    return a if len(a.get("points", [])) >= 4 else None
+    if a.get("mode") == "off":
+        return "off"
+    return "user" if len(a.get("points", [])) >= 4 else "auto"
+
+
+def load_anchor(path: str) -> dict | None:
+    """The user's clicked anchor, or None."""
+    if anchor_mode(path) != "user":
+        return None
+    with open(path, "r", encoding="utf-8") as f:
+        return json.load(f)
 
 
 def save_anchor(path: str, frame: int, points: list[dict]) -> None:
     os.makedirs(os.path.dirname(path), exist_ok=True)
     with open(path, "w", encoding="utf-8") as f:
-        json.dump({"frame": int(frame), "points": points}, f, indent=1)
+        json.dump({"frame": int(frame), "points": points, "source": "user"}, f, indent=1)
+
+
+def set_minimap_off(path: str) -> None:
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "w", encoding="utf-8") as f:
+        json.dump({"mode": "off"}, f)
 
 
 def anchor_homography(anchor: dict, pcfg: dict[str, Any]) -> np.ndarray | None:
+    """Image -> pitch homography of an anchor: given directly (automatic
+    pin) or fitted to the clicked points."""
+    if anchor.get("homography") is not None:
+        return np.array(anchor["homography"], float).reshape(3, 3)
     lm = {n: (x, y) for n, x, y in landmarks(pcfg["length"], pcfg["width"])}
     pts = [p for p in anchor["points"] if p["landmark"] in lm]
     if len(pts) < 4:
@@ -182,7 +204,12 @@ class Snapper:
         return H, False
 
 
-def track_homographies(anchor: dict, cam: dict, info, cfg: dict[str, Any]) -> pd.DataFrame | None:
+def track_homographies(anchor: dict, cam: dict, info, cfg: dict[str, Any],
+                       reanchors: list[dict] | None = None) -> pd.DataFrame | None:
+    """`reanchors`: independent per-frame homographies (PnLCalib candidates
+    that passed their gates). Where the tracked pitch fails the line check
+    on such a frame, tracking restarts from the candidate if it fits the
+    white lines better."""
     pcfg, ccfg = cfg["pitch"], cfg["calibration"]
     tcfg = ccfg["tracking"]
     H0 = anchor_homography(anchor, pcfg)
@@ -199,12 +226,19 @@ def track_homographies(anchor: dict, cam: dict, info, cfg: dict[str, Any]) -> pd
         dt = cv2.distanceTransform((~L).astype(np.uint8), cv2.DIST_L2, 3)
         return dt, G
 
-    # Anchor: absorb click error (larger moves allowed, a few rounds).
+    def settle(H, dt, gr):
+        """Snap a fresh anchor onto the lines (absorbs click or PnLCalib error)."""
+        for _ in range(tcfg["anchor_rounds"]):
+            H, moved = snapper.snap(H, dt, gr, tcfg["anchor_max_shift_px"])
+            if not moved:
+                break
+        return H
+
     dt, gr = frame_maps(a)
-    for _ in range(tcfg["anchor_rounds"]):
-        H0, moved = snapper.snap(H0, dt, gr, tcfg["anchor_max_shift_px"])
-        if not moved:
-            break
+    H0 = settle(H0, dt, gr)
+    re = {int(c["frame"]): np.asarray(c["homography"], float).reshape(3, 3)
+          for c in (reanchors or []) if int(c["frame"]) != a}
+    used: list[int] = []
 
     Hs = [None] * n
     match = np.full(n, np.nan)
@@ -231,8 +265,37 @@ def track_homographies(anchor: dict, cam: dict, info, cfg: dict[str, Any]) -> pd
                     m, k = snapper.match(cur, dt, gr)
                 else:
                     wait = retry
+            if t in re and (np.isnan(m) or m < tcfg["verify_min"]):
+                cand = settle(re[t], dt, gr)
+                mc, kc = snapper.match(cand, dt, gr)
+                if not np.isnan(mc) and (np.isnan(m) or mc > m):
+                    cur, m, k = cand, mc, kc
+                    used.append(t)
             Hs[t], match[t], npts[t] = cur, m, k
             t += step
+
+    # Repair: from each re-anchor, track outwards both ways and replace frames
+    # that failed the line check, while the new fit is better; stop at frames
+    # that already pass.
+    for r in used:
+        for step in (1, -1):
+            cur, t = Hs[r], r + step
+            while 0 <= t < n:
+                if not np.isnan(match[t]) and match[t] >= tcfg["verify_min"]:
+                    break
+                cur = cur @ rel[t] if step == 1 else cur @ np.linalg.inv(rel[t + 1])
+                cur = cur / cur[2, 2]
+                dt, gr = frame_maps(t)
+                mm, kk = snapper.match(cur, dt, gr)
+                if not np.isnan(mm) and mm < tcfg["snap_below"]:
+                    cur, ok = snapper.snap(cur, dt, gr, tcfg["max_shift_px"])
+                    if ok:
+                        mm, kk = snapper.match(cur, dt, gr)
+                if np.isnan(mm) or (not np.isnan(match[t]) and mm <= match[t]):
+                    break
+                Hs[t], match[t], npts[t] = cur, mm, kk
+                t += step
+    reanchored = len(used)
 
     # Validity: verified frames, failures, and how far each frame is from a
     # verified one (camera tracking alone is trusted only that long).
@@ -260,34 +323,36 @@ def track_homographies(anchor: dict, cam: dict, info, cfg: dict[str, Any]) -> pd
                      float(match[t]), int(npts[t]), bool(snapped[t])))
     cols = (["frame", "valid", "filled"] + [f"h{i}" for i in range(9)]
             + ["line_match", "line_points", "snapped"])
-    return pd.DataFrame(rows, columns=cols)
+    df = pd.DataFrame(rows, columns=cols)
+    df.attrs["reanchored"] = reanchored
+    return df
 
 
-def run_calibration(video_path: str, cam: dict | None, anchor_path: str, info,
+def run_calibration(video_path: str, cam: dict | None, anchor: dict | None, info,
                     cfg: dict[str, Any], out_path: str, cam_path: str,
-                    force: bool = False) -> pd.DataFrame | None:
-    """Homographies from the clicked anchor, or None (no clicks: no minimap)."""
-    if not cfg["calibration"].get("enabled", True) or cam is None:
-        return None
-    anchor = load_anchor(anchor_path)
-    if anchor is None:
-        print(f"[calib] no clicked pitch points ({anchor_path}) - minimap off. "
-              "Click 4 points in the app or run tools/calibrate.py.")
+                    force: bool = False, reanchors: list[dict] | None = None) -> pd.DataFrame | None:
+    """Homographies tracked from the anchor (clicked or automatic), or None."""
+    if not cfg["calibration"].get("enabled", True) or cam is None or anchor is None:
         if os.path.exists(out_path):
             os.remove(out_path)
         return None
+    re_key = [(int(c["frame"]), [round(float(v), 9) for v in np.asarray(c["homography"]).ravel()])
+              for c in (reanchors or [])]
     key = {"calibration": cfg["calibration"]["tracking"], "pitch": [cfg["pitch"]["length"], cfg["pitch"]["width"]],
-           "anchor": anchor, "camera": file_sig(cam_path)}
+           "anchor": anchor, "reanchors": re_key, "camera": file_sig(cam_path)}
     if not force and is_fresh(out_path, key):
         print(f"[calib] cache hit -> {out_path}")
         return pd.read_parquet(out_path)
-    df = track_homographies(anchor, cam, info, cfg)
+    df = track_homographies(anchor, cam, info, cfg, reanchors)
     if df is None:
         return None
     df.to_parquet(out_path, index=False)
     mark(out_path, key)
     ver = (~df.filled).mean() * 100
-    print(f"[calib] anchor frame {anchor['frame']} ({len(anchor['points'])} points): "
+    how = (f"{len(anchor['points'])} clicked points" if anchor.get("points")
+           else f"automatic, {anchor.get('source', 'homography')}")
+    print(f"[calib] anchor frame {anchor['frame']} ({how}): "
           f"valid {df.valid.mean() * 100:.1f}% of frames, verified on the white lines in {ver:.1f}%, "
-          f"median line match {df.line_match.median():.2f}, snapped {df.snapped.mean() * 100:.0f}% -> {out_path}")
+          f"median line match {df.line_match.median():.2f}, snapped {df.snapped.mean() * 100:.0f}%, "
+          f"re-anchored {df.attrs.get('reanchored', 0)}x -> {out_path}")
     return df

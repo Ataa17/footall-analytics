@@ -14,12 +14,13 @@ STEPS = ["Upload", "Pin pitch", "Process", "Explore"]
 # Pipeline progress labels (analyze.run_pipeline) -> stage plates + weights.
 # Weights follow the measured stage times on the 34.5 s development clip.
 STAGES = [
-    ("Players", ["Spotting players and the ball", "Finding the pitch lines"], 0.33),
-    ("Tracking", ["Following every player", "Following the ball"], 0.20),
-    ("Pitch", ["Mapping the pitch"], 0.33),
-    ("Teams", ["Sorting out the teams"], 0.03),
+    ("Players", ["Spotting players and the ball"], 0.26),
+    ("Pitch", ["Finding the pitch lines"], 0.12),        # automatic pin (PnLCalib)
+    ("Tracking", ["Following every player", "Following the ball"], 0.13),
+    ("Mapping", ["Mapping the pitch"], 0.38),
+    ("Teams", ["Sorting out the teams"], 0.02),
     ("Events", ["Counting passes and possession"], 0.01),
-    ("Drawing", ["Drawing the overlays"], 0.10),
+    ("Drawing", ["Drawing the overlays"], 0.08),
 ]
 
 QUIPS = [

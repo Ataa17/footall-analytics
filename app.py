@@ -25,7 +25,8 @@ os.chdir(ROOT)
 sys.path.insert(0, ROOT)
 
 from analyze import load_config, load_mapping, load_names, paths_for, run_pipeline  # noqa: E402
-from src.calib import load_anchor, save_anchor  # noqa: E402
+from src.autopin import available as autopin_available  # noqa: E402
+from src.calib import anchor_mode, load_anchor, save_anchor, set_minimap_off  # noqa: E402
 from src.rejoin import camera_pan  # noqa: E402
 from src.roster import make_thumbnails, roster_table  # noqa: E402
 from src.speed import compute_speeds, compute_speeds_approx  # noqa: E402
@@ -39,6 +40,7 @@ st.html(f"<style>{CSS}</style>")
 
 CFG = load_config("config.yaml")
 KITS = CFG["teams"]["kits"]
+AUTOPIN = autopin_available(CFG)     # PnLCalib installed (tools/get_pnlcalib.py)
 UPLOAD_DIR = os.path.join(CFG["paths"]["data_dir"], "uploads")
 ss = st.session_state
 ss.setdefault("view", "upload")
@@ -149,11 +151,15 @@ def view_calibrate() -> None:
 
     left, right = st.columns([7, 5], gap="large")
     with left:
+        lede = ('The pitch is pinned <b>automatically</b>: PnLCalib finds the markings and every '
+                'frame is checked against the white lines. Clicking is optional: if the minimap '
+                'looks wrong, click a marking in the frame, then the same point on the pitch. Four '
+                'spread-out points override the automatic pin.' if AUTOPIN else
+                'Click a marking in the frame, then the same point on the pitch. Four spread-out '
+                'points are enough: penalty-box corners, or where the halfway line meets the circle '
+                'and the touchline. The minimap, real speeds and pass distances all come from these clicks.')
         st.html('<h1 class="headline board-type rise" style="font-size:3.4rem">Pin the <em>pitch</em></h1>'
-                '<p class="lede rise" style="--d:1">Click a marking in the frame, then the same point '
-                'on the pitch. Four spread-out points are enough: penalty-box corners, or where the '
-                'halfway line meets the circle and the touchline. The minimap, real speeds and pass '
-                'distances all come from these clicks.</p>')
+                f'<p class="lede rise" style="--d:1">{lede}</p>')
         rgb = pin.read_frame(ss.video, cal["frame"])
         shown = pin.frame_with_marks(rgb, cal["points"], cal["pending"], names)
         click = clickable(shown, key=f"calimg_{cal['frame']}", width="stretch",
@@ -209,14 +215,24 @@ def view_calibrate() -> None:
         if c2.button("Clear", disabled=not cal["points"], use_container_width=True):
             cal["points"], cal["pending"] = [], None
             st.rerun()
-        go_label = "Map the pitch & analyse" if n >= 4 else f"Place {4 - n} more point{'s' if 4 - n != 1 else ''}"
-        if st.button(go_label, type="primary", disabled=n < 4, use_container_width=True):
-            save_anchor(paths_for(ss.video, CFG)["anchor"], cal["frame"], cal["points"])
-            go("processing", redraw=False, cal=None)
+        a_path = paths_for(ss.video, CFG)["anchor"]
+        if n >= 4:
+            if st.button("Map the pitch with my points & analyse", type="primary", use_container_width=True):
+                save_anchor(a_path, cal["frame"], cal["points"])
+                go("processing", redraw=False, cal=None)
+        elif AUTOPIN:
+            if st.button("Analyse: pin the pitch automatically", type="primary", use_container_width=True):
+                if os.path.exists(a_path):
+                    os.remove(a_path)        # no file = automatic pin
+                go("processing", redraw=False, cal=None)
+            if n:
+                st.html(f'<div class="note">Place {4 - n} more point{"s" if 4 - n != 1 else ""} '
+                        'to use your own pin instead.</div>')
+        else:
+            st.button(f"Place {4 - n} more point{'s' if 4 - n != 1 else ''}", type="primary",
+                      disabled=True, use_container_width=True)
         if st.button("Skip: analyse without a minimap", use_container_width=True):
-            a = paths_for(ss.video, CFG)["anchor"]
-            if os.path.exists(a):
-                os.remove(a)
+            set_minimap_off(a_path)
             go("processing", redraw=False, cal=None)
 
 
@@ -314,15 +330,30 @@ def view_results() -> None:
         notes = (f'<div class="note">The ball was under someone\'s control for '
                  f'<b>{sum(ctrl.values()):.1f} s</b>; loose or unseen for '
                  f'<b>{stats["loose_or_unknown_seconds"]:.1f} s</b>, which possession leaves out.</div>')
+        used = {}
+        if os.path.exists(p["anchor_used"]):
+            with open(p["anchor_used"], "r", encoding="utf-8") as f:
+                used = json.load(f)
         if positions is None:
-            notes += ('<div class="note warn">No minimap: the pitch was not pinned for this clip. '
-                      'Speeds marked <b>~</b> are estimated from each player\'s height on screen. '
-                      'Use <b>Re-pin the pitch</b> to add the minimap and measured speeds.</div>')
-        elif os.path.exists(p["homography"]):
-            hv = pd.read_parquet(p["homography"], columns=["valid"]).valid
-            if (~hv).any():
-                notes += (f'<div class="note">The minimap hides its dots in {int((~hv).sum())} of '
-                          f'{len(hv)} frames, where the pitch lines could not be checked.</div>')
+            why = ("it was turned off for this clip" if anchor_mode(p["anchor"]) == "off" else
+                   "the automatic pin found no frame it could trust" if used.get("source") == "none"
+                   else "the pitch was not pinned")
+            notes += (f'<div class="note warn">No minimap: {why}. Speeds marked <b>~</b> are '
+                      'estimated from each player\'s height on screen. Use <b>Re-pin the pitch</b> '
+                      'to add the minimap and measured speeds.</div>')
+        else:
+            if used.get("source") == "pnlcalib":
+                notes += (f'<div class="note">Pitch pinned <b>automatically</b> (PnLCalib, frame '
+                          f'{used["frame"]}); every frame was checked against the white lines. '
+                          'Use <b>Re-pin the pitch</b> if the minimap looks wrong.</div>')
+            elif used.get("points"):
+                notes += (f'<div class="note">Pitch pinned by your {len(used["points"])} points on '
+                          f'frame {used["frame"]}.</div>')
+            if os.path.exists(p["homography"]):
+                hv = pd.read_parquet(p["homography"], columns=["valid"]).valid
+                if (~hv).any():
+                    notes += (f'<div class="note">The minimap hides its dots in {int((~hv).sum())} of '
+                              f'{len(hv)} frames, where the pitch lines could not be checked.</div>')
         if "player-height scale" in stats.get("distance_methods_used", []):
             notes += ('<div class="note">Pass distances were estimated from player heights where '
                       'the pitch was not calibrated.</div>')

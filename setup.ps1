@@ -28,13 +28,17 @@ $CoreDeps    = @(
     "lap",
     "pillow",
     "streamlit",
-    "streamlit-image-coordinates"
+    "streamlit-image-coordinates",
+    "shapely",          # PnLCalib (automatic pitch pin)
+    "lsq-ellipse",
+    "matplotlib"
 )
 # Packages to pin into requirements.txt after a successful install.
 $PinPackages = @(
     "torch", "torchvision",
     "ultralytics", "opencv-python", "numpy", "pandas",
-    "pyarrow", "pyyaml", "scipy", "lap", "pillow", "streamlit", "streamlit-image-coordinates"
+    "pyarrow", "pyyaml", "scipy", "lap", "pillow", "streamlit", "streamlit-image-coordinates",
+    "shapely", "lsq-ellipse", "matplotlib"
 )
 
 function Write-Step($msg) { Write-Host "`n=== $msg ===" -ForegroundColor Cyan }

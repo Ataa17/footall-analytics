@@ -12,18 +12,26 @@ paths:
 
 # --- Stage 1: detection (GPU, runs once per clip, cached) ----------------
 detect:
-  # Stock YOLO for now (COCO 'person'). Swap for a football-fine-tuned model
-  # later and update `classes` accordingly.
+  # Stock YOLO11m (COCO). A football detector fine-tuned on Kaggle
+  # (models/player_detector.pt: YOLO11n, 1280 px, player/goalkeeper/referee/
+  # ball) was tested side by side on the development clip and NOT adopted:
+  # faster (47 s vs 74 s) with fewer false boxes, but ball 14/19 vs 15/19,
+  # team labels ~94% vs 96.9% and 36-38 player IDs vs 31 (README). To use
+  # it: model models/player_detector.pt, agnostic_nms true, classes null,
+  # class_conf {0: 0.25, 1: 0.15, 2: 0.25, 3: 0.05}, person_classes [0, 1, 2],
+  # ball_class 3, role_classes {} (its role votes made team labels worse).
   model: yolo11m.pt
   imgsz: 1280
   half: true          # FP16
   iou: 0.7            # NMS IoU
+  agnostic_nms: false # true: one box per object across classes
   classes: [0, 32]    # COCO class ids to keep (0 = person, 32 = sports ball)
   class_conf:         # per-class confidence threshold
     0: 0.25           # players: unchanged from milestone 1
     32: 0.05          # ball: low; the ball-path solver rejects false hits
-  person_class: 0
+  person_classes: [0] # detector classes tracked as people
   ball_class: 32
+  role_classes: {}    # detector classes that name a role, e.g. {1: goalkeeper, 2: referee}
   max_det: 300
 
 # --- Stage 2: ball path (CPU) ----------------------------------------------
@@ -78,6 +86,26 @@ pitch:
   max_gap_seconds: 1.0         # fill gaps up to this long; longer gaps hide the dots
   smooth_seconds: 0.4
   off_pitch_margin_m: 2.0      # feet further outside the lines than this = off pitch
+
+# --- Stage 1: automatic pitch pin (GPU, PnLCalib) --------------------------
+# Starts the calibration below without clicks: PnLCalib runs on a few frames,
+# the candidate that best matches the white lines becomes the anchor. Clicked
+# points always win. Install: python tools/get_pnlcalib.py (code GPL-2.0-or-
+# later, weights CC BY 4.0, ~530 MB). Measured on the development clip:
+# ~0.9 s per frame on the RTX 2050, 1.9 GB VRAM peak (run alone, after YOLO).
+autopin:
+  enabled: true
+  repo: third_party/PnLCalib
+  kp_weights: models/pnlcalib/SV_kp
+  line_weights: models/pnlcalib/SV_lines
+  sample_seconds: 2.0          # one candidate frame every 2 s
+  input_wh: [960, 540]         # network input (PnLCalib default)
+  kp_threshold: 0.3434         # PnLCalib inference.py defaults
+  line_threshold: 0.7867
+  half: false                  # FP16 moved keypoints ~1.3 px; FP32 is what was measured
+  min_keypoints: 8             # gates (frames with few keypoints gave broken cameras)
+  max_rep_px: 5.0
+  min_line_match: 0.30         # share of pitch-line points on white lines (3 px), sanity floor
 
 # --- Stage 2: pitch calibration from clicked points (CPU) ------------------
 # Replaces the landmark model above (which cannot place the pitch alone):
@@ -150,6 +178,7 @@ teams:
   lightness_weight: 0.35       # sun vs shade changes L more than hue
   outlier_distance: 30         # weighted Lab distance from both kits -> GK candidate
   goalkeeper_nearest_k: 3      # GK joins the team whose 3 nearest players are closest
+  detector_role_min_share: 0.5 # detector role (player/GK/referee) used when >= this share of a track's frames agree
   off_pitch_share: 0.5         # off the pitch this share of the time -> "other" (needs minimap)
   kits:                        # reference kit colours name the two clusters
     - name: Man City
