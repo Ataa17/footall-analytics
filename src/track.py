@@ -18,6 +18,7 @@ import numpy as np
 import pandas as pd
 
 from .cache import file_sig, is_fresh, mark
+from .detect import person_classes
 from .video import probe
 
 TRACK_COLUMNS = ["frame", "track_id", "x1", "y1", "x2", "y2", "conf", "cls"]
@@ -68,7 +69,7 @@ def run_tracking(video_path: str, detections: pd.DataFrame, cfg: dict[str, Any],
     `det_path` is the detections file, used only to key the cache.
     """
     tcfg = cfg["track"]
-    key = {"track": tcfg, "person_class": cfg["detect"]["person_class"],
+    key = {"track": tcfg, "person_classes": person_classes(cfg),
            "detections": file_sig(det_path)}
     if not force and is_fresh(out_path, key):
         print(f"[track] cache hit -> {out_path} (use --force to redo)")
@@ -80,7 +81,7 @@ def run_tracking(video_path: str, detections: pd.DataFrame, cfg: dict[str, Any],
     args = _build_args(tcfg, info.fps)
     tracker = BOTSORT(args)
 
-    people = detections[detections.cls == cfg["detect"]["person_class"]]
+    people = detections[detections.cls.isin(person_classes(cfg))]
     by_frame = {f: g for f, g in people.groupby("frame")}
     n_frames = info.n_frames
     cap = cv2.VideoCapture(video_path)

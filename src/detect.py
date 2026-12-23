@@ -19,6 +19,12 @@ from .cache import file_sig, is_fresh, mark
 DET_COLUMNS = ["frame", "x1", "y1", "x2", "y2", "conf", "cls"]
 
 
+def person_classes(cfg: dict[str, Any]) -> list[int]:
+    """Detector classes tracked as people (older configs: one person_class)."""
+    d = cfg["detect"]
+    return [int(c) for c in d.get("person_classes", [d.get("person_class", 0)])]
+
+
 def _require_cuda(device: int) -> None:
     import torch
 
@@ -61,6 +67,7 @@ def run_detection(video_path: str, cfg: dict[str, Any], out_path: str,
         half=dcfg["half"],
         conf=min(class_conf.values()),
         iou=dcfg["iou"],
+        agnostic_nms=bool(dcfg.get("agnostic_nms", False)),
         classes=dcfg.get("classes"),
         max_det=dcfg.get("max_det", 300),
         device=device,

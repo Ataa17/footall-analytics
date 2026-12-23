@@ -22,6 +22,7 @@ import numpy as np
 import pandas as pd
 
 from .cache import file_sig, is_fresh, mark
+from .detect import person_classes
 from .video import probe
 
 
@@ -52,7 +53,7 @@ def run_camera(video_path: str, detections: pd.DataFrame, cfg: dict[str, Any],
     ccfg = cfg["calibration"]
     key = {"camera": ccfg["camera"], "lines": ccfg["lines"], "scale": ccfg["work_scale"],
            "video": file_sig(video_path), "detections": file_sig(det_path),
-           "person_class": cfg["detect"]["person_class"]}
+           "person_classes": person_classes(cfg)}
     if not force and is_fresh(out_path, key):
         print(f"[camera] cache hit -> {out_path}")
         z = np.load(out_path)
@@ -60,7 +61,7 @@ def run_camera(video_path: str, detections: pd.DataFrame, cfg: dict[str, Any],
 
     cam, s = ccfg["camera"], ccfg["work_scale"]
     info = probe(video_path)
-    det = detections[detections.cls == cfg["detect"]["person_class"]]
+    det = detections[detections.cls.isin(person_classes(cfg))]
     boxes = {f: g[["x1", "y1", "x2", "y2"]].to_numpy() * s for f, g in det.groupby("frame")}
 
     cap = cv2.VideoCapture(video_path)

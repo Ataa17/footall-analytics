@@ -197,9 +197,28 @@ def _team_nearest_distance(gk_tid: int, team_tids: list[list[int]],
     return out
 
 
+def detector_roles(tracks: pd.DataFrame, role_classes: dict, min_share: float) -> pd.Series:
+    """Per track, the role the detector gave it in most frames: "player",
+    "goalkeeper" or "referee", or "" when no class reaches min_share (or the
+    detector names no roles, e.g. stock COCO)."""
+    if not role_classes or "cls" not in tracks.columns:
+        return pd.Series(dtype=object)
+    names = {int(k): v for k, v in role_classes.items()}
+    lab = tracks.cls.map(lambda c: names.get(int(c), ROLE_PLAYER))
+    share = lab.groupby(tracks.track_id).value_counts(normalize=True)
+    out = {}
+    for tid, g in share.groupby(level=0):
+        role, s = g.droplevel(0).idxmax(), g.max()
+        out[tid] = role if s >= min_share else ""
+    return pd.Series(out, dtype=object)
+
+
 def classify(feats: pd.DataFrame, samples: pd.DataFrame, tracks: pd.DataFrame,
-             tcfg: dict[str, Any], positions: pd.DataFrame | None = None) -> pd.DataFrame:
-    """Assign role and team to each track from its median colour."""
+             tcfg: dict[str, Any], positions: pd.DataFrame | None = None,
+             det_roles: pd.Series | None = None) -> pd.DataFrame:
+    """Assign role and team to each track from its colour, plus the
+    detector's role votes (det_roles) where it clearly says goalkeeper or
+    referee. Its "player" vote is not used to overrule colour."""
     kits = tcfg["kits"]
     names = [k["name"] for k in kits]
     df = feats.copy()
@@ -208,10 +227,15 @@ def classify(feats: pd.DataFrame, samples: pd.DataFrame, tracks: pd.DataFrame,
     df["team"] = ""
     df["kit_dist"] = np.nan
     df["purity"] = np.nan
+    det = (det_roles if det_roles is not None else pd.Series(dtype=object)).reindex(df.index).fillna("")
+    df["det_role"] = det
 
     ref = tcfg["referee"]
-    is_ref = ((df["dark_frac"] >= ref["min_dark_frac"])
-              | ((df["L"] <= ref["max_L"]) & (df["chroma"] <= ref["max_chroma"])))
+    colour_ref = ((df["dark_frac"] >= ref["min_dark_frac"])
+                  | ((df["L"] <= ref["max_L"]) & (df["chroma"] <= ref["max_chroma"])))
+    # The detector's "player" label does not veto the colour rule: on the
+    # development clip it called linesmen "player" in most of their frames.
+    is_ref = (det == ROLE_REF) | colour_ref
     df.loc[is_ref, "role"] = ROLE_REF
 
     # Lightness changes with sun and shade far more than hue does, so it gets
@@ -238,9 +262,12 @@ def classify(feats: pd.DataFrame, samples: pd.DataFrame, tracks: pd.DataFrame,
 
         df.loc[cand.index, "team"] = [cluster_name[c] for c in labels]
         df.loc[cand.index, "kit_dist"] = dist
-        outlier_idx = cand.index[dist > tcfg["outlier_distance"]]
-        df.loc[outlier_idx, "role"] = ROLE_GK
-        df.loc[outlier_idx, "team"] = ""
+        # Colour outliers are goalkeeper candidates; so are the detector's
+        # own goalkeepers.
+        cdet = det.loc[cand.index]
+        gk_idx = cand.index[(dist > tcfg["outlier_distance"]) | (cdet == ROLE_GK)]
+        df.loc[gk_idx, "role"] = ROLE_GK
+        df.loc[gk_idx, "team"] = ""
 
         # Purity: share of a track's own samples that agree with its vote.
         s = samples[samples.track_id.isin(cand.index)]
@@ -260,11 +287,12 @@ def classify(feats: pd.DataFrame, samples: pd.DataFrame, tracks: pd.DataFrame,
     for tid in gks:
         d = _team_nearest_distance(tid, team_tids, pos, tcfg["goalkeeper_nearest_k"])
         df.at[tid, "team"] = names[int(np.argmin(d))] if np.isfinite(d).any() else ""
-    # At most one goalkeeper per team at a time: keep the longest-lived.
+    # At most one goalkeeper per team at a time: the detector's goalkeepers
+    # first, then the longest-lived.
     for n in names:
         accepted: list[int] = []
         for tid in sorted([t for t in gks if df.at[t, "team"] == n],
-                          key=lambda t: -span.at[t, "size"]):
+                          key=lambda t: (det.get(t, "") != ROLE_GK, -span.at[t, "size"])):
             a0, a1 = span.at[tid, "min"], span.at[tid, "max"]
             clash = any(not (a1 < span.at[o, "min"] or a0 > span.at[o, "max"])
                         for o in accepted)
@@ -302,8 +330,10 @@ def run_teams(video_path: str, tracks: pd.DataFrame, cfg: dict[str, Any],
               out_path: str, trk_path: str, force: bool = False,
               pos_path: str | None = None) -> pd.DataFrame:
     tcfg = cfg["teams"]
+    role_classes = cfg["detect"].get("role_classes") or {}
     positions = None
-    key = {"teams": tcfg, "tracks": file_sig(trk_path), "video": file_sig(video_path)}
+    key = {"teams": tcfg, "role_classes": role_classes,
+           "tracks": file_sig(trk_path), "video": file_sig(video_path)}
     if pos_path and os.path.exists(pos_path):
         positions = pd.read_parquet(pos_path)
         key["positions"] = file_sig(pos_path)
@@ -316,7 +346,8 @@ def run_teams(video_path: str, tracks: pd.DataFrame, cfg: dict[str, Any],
     samples = extract_samples(video_path, plan, tcfg)
     feats = samples.groupby("track_id")[["L", "a", "b", "dark_frac"]].median()
     feats["n_samples"] = samples.groupby("track_id").size()
-    df = classify(feats, samples, tracks, tcfg, positions)
+    det_roles = detector_roles(tracks, role_classes, tcfg["detector_role_min_share"])
+    df = classify(feats, samples, tracks, tcfg, positions, det_roles)
 
     # Tracks too small to sample get no team.
     missing = sorted(set(tracks.track_id) - set(df.index))
