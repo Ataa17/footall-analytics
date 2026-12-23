@@ -53,7 +53,10 @@ track:
   match_thresh: 0.80
   fuse_score: true
   # Camera-motion compensation, because the broadcast camera pans.
-  gmc_method: sparseOptFlow
+  # "camera": reuse the camera stage's motion (src/camera.py, players and
+  # overlays masked out), so tracking does not read the video again.
+  # Ultralytics' own: sparseOptFlow (whole frame), orb, sift, ecc, null.
+  gmc_method: camera
   proximity_thresh: 0.50
   appearance_thresh: 0.25
   with_reid: false

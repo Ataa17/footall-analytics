@@ -23,6 +23,7 @@ import json
 import os
 import sys
 import time
+from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
 from typing import Callable
 
 import pandas as pd
@@ -112,6 +113,39 @@ class Timer:
         return time.perf_counter() - self.t0
 
 
+def run_side_by_side(jobs: dict[str, Callable], say: Callable[[float], None],
+                     timer: Timer) -> dict:
+    """Run independent stages at the same time on threads (the heavy parts
+    are OpenCV and PyTorch, which release the GIL). Each job gets a `tick`
+    callback for its own 0..1 progress; only this (main) thread reports
+    progress, since the Streamlit UI must be updated from its own thread.
+    Exceptions are re-raised here."""
+    frac = {k: 0.0 for k in jobs}
+    t0 = time.perf_counter()
+
+    def wrap(name, fn):
+        def tick(f):
+            frac[name] = float(f)
+        def run():
+            r = fn(tick)
+            frac[name] = 1.0
+            print(f"[time]   {name} finished after {time.perf_counter() - t0:.1f}s")
+            return r
+        return run
+
+    with ThreadPoolExecutor(len(jobs)) as pool:
+        futs = {pool.submit(wrap(k, fn)): k for k, fn in jobs.items()}
+        pending = set(futs)
+        while pending:
+            done, pending = wait(pending, timeout=0.5, return_when=FIRST_COMPLETED)
+            say(sum(frac.values()) / len(frac))
+            for f in done:
+                f.result()        # raise early
+        out = {futs[f]: f.result() for f in futs}
+    timer.lap("+".join(jobs))
+    return out
+
+
 def run_pipeline(video: str, cfg: dict, force: bool = False, stage: str = "all",
                  progress: Progress | None = None) -> dict:
     """Run everything up to `stage`; returns paths, timings and results."""
@@ -131,33 +165,41 @@ def run_pipeline(video: str, cfg: dict, force: bool = False, stage: str = "all",
     kps = run_landmarks(video, cfg, p["keypoints"], force=force,
                         progress=lambda i, n: say("Finding the pitch lines", i / n))
     timer.lap("landmarks")
-    # Automatic pitch pin candidates (PnLCalib), only when not pinned by hand.
+    # Next, side by side (independent of each other, all need only the
+    # detections): the automatic pitch pin on the GPU (PnLCalib, the only
+    # model loaded now), camera motion + line masks on the CPU threads, and
+    # the ball path. Candidates are computed also with clicked points: they
+    # re-anchor the tracker where it drifts.
     mode = anchor_mode(p["anchor"]) if cfg["calibration"].get("enabled", True) else "off"
-    cands = None
-    # Also with clicked points: the candidates re-anchor the tracker where it drifts.
-    if mode != "off" and autopin_available(cfg):
-        say("Finding the pitch lines", 0.0)
-        cands = run_autopin_candidates(video, cfg, p["autopin"], force=force,
-                                       progress=lambda f: say("Finding the pitch lines", f))
-        timer.lap("autopin")
+    want_pin = mode != "off" and autopin_available(cfg)
+    anchor = load_anchor(p["anchor"]) if mode == "user" else None
+    cam_for_track = cfg["track"]["gmc_method"] == "camera"
+    want_cam = cfg["calibration"].get("enabled", True) and (
+        anchor is not None or want_pin or cam_for_track)
     if last < STAGES.index("track"):
+        if want_pin:
+            run_autopin_candidates(video, cfg, p["autopin"], force=force)
+            timer.lap("autopin")
         return res
+    jobs = {}
+    if want_pin:
+        jobs["autopin"] = lambda tick: run_autopin_candidates(video, cfg, p["autopin"], force=force,
+                                                              progress=tick)
+    if want_cam:
+        jobs["camera"] = lambda tick: run_camera(video, detections, cfg, p["camera"], p["detections"],
+                                                 force=force, progress=tick)
+    jobs["ball"] = lambda tick: run_ball(video, detections, cfg, p["ball"], p["detections"], force=force)
+    out = run_side_by_side(jobs, lambda f: say("Finding the pitch lines", f), timer)
+    cands, cam, ball = out.get("autopin"), out.get("camera"), out["ball"]
 
     # Stage 2 (CPU)
     say("Following every player", 0.0)
-    tracks = run_tracking(video, detections, cfg, p["tracks"], p["detections"], force=force)
+    tracks = run_tracking(video, detections, cfg, p["tracks"], p["detections"], force=force,
+                          cam=cam, cam_path=p["camera"])
     timer.lap("track")
-    say("Following the ball", 0.5)
-    ball = run_ball(video, detections, cfg, p["ball"], p["detections"], force=force)
-    timer.lap("ball")
     homs = None
-    anchor = load_anchor(p["anchor"]) if mode == "user" else None
-    if anchor is not None or cands is not None:
+    if cam is not None and (anchor is not None or cands is not None):
         say("Mapping the pitch", 0.0)
-        cam = run_camera(video, detections, cfg, p["camera"], p["detections"], force=force,
-                         progress=lambda f: say("Mapping the pitch", 0.8 * f))
-        timer.lap("camera")
-        say("Mapping the pitch", 0.8)
         good = gated_candidates(cands, cam, cfg)
         if anchor is None:                       # automatic pin
             anchor = choose_anchor(good, 0 if cands is None else len(cands))
