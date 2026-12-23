@@ -8,7 +8,7 @@ ultralytics==8.4.252
 opencv-python==5.1.0.95
 numpy==2.5.5
 pandas==3.1.2
-pyarrow==27.0.0
+pyarrow==26.0.1
 PyYAML==6.0.5
 scipy==1.18.1
 lap==0.5.14
