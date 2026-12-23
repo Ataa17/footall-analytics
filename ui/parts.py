@@ -169,7 +169,7 @@ def board_column(stats: dict, kits: list[dict]) -> str:
                  f'<i style="width:{pb}%;background:{hexcol(b)}"></i></div>')
     rows = ""
     d = 2
-    for key, lbl in (("passes", "Passes"), ("interceptions", "Interceptions"), ("tackles", "Tackles")):
+    for key, lbl in (("passes", "Passes"), ("interceptions", "Interceptions")):
         rows += f'<div class="lbl">{lbl}</div>'
         for k in (a, b):
             rows += f'<div class="num"><span class="flip" style="--d:{d}">{stats[key][k["name"]]}</span></div>'
