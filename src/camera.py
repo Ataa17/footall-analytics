@@ -15,6 +15,7 @@ homography for every frame. Clicking again reuses this cache.
 from __future__ import annotations
 
 import os
+from concurrent.futures import ThreadPoolExecutor
 from typing import Any
 
 import cv2
@@ -29,6 +30,23 @@ from .video import probe
 def _odd(v: float) -> int:
     v = max(1, int(round(v)))
     return v if v % 2 else v + 1
+
+
+def _workers() -> int:
+    return max(1, min(8, (os.cpu_count() or 2) - 2))
+
+
+def _small_frames(video_path: str, scale: float):
+    """Frames resized to the work scale, decoded one at a time."""
+    cap = cv2.VideoCapture(video_path)
+    try:
+        while True:
+            ok, frame = cap.read()
+            if not ok:
+                break
+            yield cv2.resize(frame, None, fx=scale, fy=scale, interpolation=cv2.INTER_AREA)
+    finally:
+        cap.release()
 
 
 def line_mask(img: np.ndarray, lcfg: dict[str, Any], scale: float) -> tuple[np.ndarray, np.ndarray]:
@@ -63,30 +81,39 @@ def run_camera(video_path: str, detections: pd.DataFrame, cfg: dict[str, Any],
     info = probe(video_path)
     det = detections[detections.cls.isin(person_classes(cfg))]
     boxes = {f: g[["x1", "y1", "x2", "y2"]].to_numpy() * s for f, g in det.groupby("frame")}
+    say = progress or (lambda f: None)
 
-    cap = cv2.VideoCapture(video_path)
-    grays, lines, grass = [], [], []
-    while True:
-        ok, frame = cap.read()
-        if not ok:
-            break
-        small = cv2.resize(frame, None, fx=s, fy=s, interpolation=cv2.INTER_AREA)
-        grays.append(cv2.cvtColor(small, cv2.COLOR_BGR2GRAY))
+    # Two decoding passes so that only a few frames are ever held in memory
+    # (decoding is cheap: ~6 s per pass for 1034 1080p frames). The per-frame
+    # work runs on a thread pool; OpenCV releases the GIL.
+    step = max(1, info.n_frames // 100)
+
+    def masks(small):
         lm, gm = line_mask(small, ccfg["lines"], s)
-        lines.append(np.packbits(lm))
-        grass.append(np.packbits(gm))
-        if progress is not None and len(grays) % 25 == 0:
-            progress(len(grays) / (2 * info.n_frames))
-    cap.release()
-    n = len(grays)
+        return np.packbits(lm), np.packbits(gm)
+
+    lines, grass, sample = [], [], []
+    with ThreadPoolExecutor(_workers()) as pool:
+        futs = []
+        for t, small in enumerate(_small_frames(video_path, s)):
+            futs.append(pool.submit(masks, small))
+            if t % step == 0:
+                sample.append(cv2.cvtColor(small, cv2.COLOR_BGR2GRAY))
+            if t % 25 == 0:
+                say(t / (2 * info.n_frames))
+        for f in futs:
+            lm, gm = f.result()
+            lines.append(lm)
+            grass.append(gm)
+    n = len(lines)
     if n == 0:
         return None
-    h, w = grays[0].shape
+    h, w = sample[0].shape
 
     # Static overlays (scoreboard, channel logo) barely change over the clip.
-    stack = np.stack(grays[::max(1, n // 100)]).astype(np.float32)
-    static = stack.std(0) < cam["static_std"]
+    static = np.stack(sample).astype(np.float32).std(0) < cam["static_std"]
     static = cv2.dilate(static.astype(np.uint8), np.ones((9, 9), np.uint8)) > 0
+    del sample
     pad = cam["box_pad_px"] * s
 
     def feature_mask(fi: int) -> np.ndarray:
@@ -98,26 +125,49 @@ def run_camera(video_path: str, detections: pd.DataFrame, cfg: dict[str, Any],
     S = np.diag([s, s, 1.0])
     Si = np.linalg.inv(S)
     lk = dict(winSize=(cam["lk_window_px"], cam["lk_window_px"]), maxLevel=3)
-    rel = np.repeat(np.eye(3)[None], n, axis=0)
-    failed = 0
-    for t in range(1, n):
-        a, b = grays[t - 1], grays[t]
+
+    def motion(t: int, a: np.ndarray, b: np.ndarray):
+        """t -> t-1 in work pixels, or None when the motion is lost."""
         p0 = cv2.goodFeaturesToTrack(a, cam["max_features"], cam["feature_quality"],
                                      cam["feature_min_distance_px"], mask=feature_mask(t - 1))
-        H = None
-        if p0 is not None and len(p0) >= 8:
-            p1, st, _ = cv2.calcOpticalFlowPyrLK(a, b, p0, None, **lk)
-            pb, st2, _ = cv2.calcOpticalFlowPyrLK(b, a, p1, None, **lk)
-            good = ((st.ravel() == 1) & (st2.ravel() == 1)
-                    & (np.linalg.norm(p0 - pb, axis=2).ravel() < cam["fb_max_px"]))
-            if good.sum() >= 8:
-                H, _ = cv2.findHomography(p1[good], p0[good], cv2.RANSAC, cam["ransac_px"])
-        if H is None:
-            failed += 1
-            H = np.eye(3)
-        rel[t] = Si @ H @ S
-        if progress is not None and t % 25 == 0:
-            progress(0.5 + t / (2 * n))
+        if p0 is None or len(p0) < 8:
+            return None
+        p1, st, _ = cv2.calcOpticalFlowPyrLK(a, b, p0, None, **lk)
+        pb, st2, _ = cv2.calcOpticalFlowPyrLK(b, a, p1, None, **lk)
+        good = ((st.ravel() == 1) & (st2.ravel() == 1)
+                & (np.linalg.norm(p0 - pb, axis=2).ravel() < cam["fb_max_px"]))
+        if good.sum() < 8:
+            return None
+        return cv2.findHomography(p1[good], p0[good], cv2.RANSAC, cam["ransac_px"])[0]
+
+    rel = np.repeat(np.eye(3)[None], n, axis=0)
+    failed = 0
+    max_in_flight = 4 * _workers()
+    with ThreadPoolExecutor(_workers()) as pool:
+        pending: dict[int, Any] = {}
+        prev = None
+
+        def collect(t):
+            nonlocal failed
+            H = pending.pop(t).result()
+            if H is None:
+                failed += 1
+                H = np.eye(3)
+            rel[t] = Si @ H @ S
+
+        for t, small in enumerate(_small_frames(video_path, s)):
+            if t >= n:
+                break
+            g = cv2.cvtColor(small, cv2.COLOR_BGR2GRAY)
+            if prev is not None:
+                pending[t] = pool.submit(motion, t, prev, g)
+                if len(pending) > max_in_flight:
+                    collect(min(pending))
+            prev = g
+            if t % 25 == 0:
+                say(0.5 + t / (2 * n))
+        for t in sorted(pending):
+            collect(t)
 
     out = {"rel": rel, "lines": np.stack(lines), "grass": np.stack(grass),
            "shape": np.array([h, w]), "scale": np.array(s)}
