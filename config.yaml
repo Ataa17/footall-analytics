@@ -12,26 +12,29 @@ paths:
 
 # --- Stage 1: detection (GPU, runs once per clip, cached) ----------------
 detect:
-  # Stock YOLO11m (COCO). A football detector fine-tuned on Kaggle
-  # (models/player_detector.pt: YOLO11n, 1280 px, player/goalkeeper/referee/
-  # ball) was tested side by side on the development clip and NOT adopted:
-  # faster (47 s vs 74 s) with fewer false boxes, but ball 14/19 vs 15/19,
-  # team labels ~94% vs 96.9% and 36-38 player IDs vs 31 (README). To use
-  # it: model models/player_detector.pt, agnostic_nms true, classes null,
-  # class_conf {0: 0.25, 1: 0.15, 2: 0.25, 3: 0.05}, person_classes [0, 1, 2],
-  # ball_class 3, role_classes {} (its role votes made team labels worse).
-  model: yolo11m.pt
+  # The football detector fine-tuned on Kaggle (models/player_detector.pt,
+  # notebooks/train_player_detector.ipynb: YOLO11n, 1280 px; classes 0
+  # player, 1 goalkeeper, 2 referee, 3 ball). Chosen for speed: in the side-
+  # by-side test it detected in 47 s vs 74 s with fewer false boxes, but found
+  # the ball in 14/19 vs 15/19 checked frames and gave more player IDs (README).
+  # Stock alternative: model yolo11m.pt, agnostic_nms false, classes [0, 32],
+  # class_conf {0: 0.25, 32: 0.05}, person_classes [0], ball_class 32.
+  model: models/player_detector.pt
   imgsz: 1280
   half: true          # FP16
   iou: 0.7            # NMS IoU
-  agnostic_nms: false # true: one box per object across classes
-  classes: [0, 32]    # COCO class ids to keep (0 = person, 32 = sports ball)
+  agnostic_nms: true  # one box per object across classes (player vs goalkeeper vs referee)
+  classes: null       # null = every class of the model
   class_conf:         # per-class confidence threshold
-    0: 0.25           # players: unchanged from milestone 1
-    32: 0.05          # ball: low; the ball-path solver rejects false hits
-  person_classes: [0] # detector classes tracked as people
-  ball_class: 32
-  role_classes: {}    # detector classes that name a role, e.g. {1: goalkeeper, 2: referee}
+    0: 0.25           # player
+    1: 0.15           # goalkeeper (rarer, lower scores)
+    2: 0.25           # referee
+    3: 0.05           # ball: low; the ball-path solver rejects false hits
+  person_classes: [0, 1, 2]  # detector classes tracked as people
+  ball_class: 3
+  # Detector classes that name a role, e.g. {1: goalkeeper, 2: referee}. Off:
+  # its role votes made team labels worse (linesmen called "player").
+  role_classes: {}
   max_det: 300
 
 # --- Stage 2: ball path (CPU) ----------------------------------------------
@@ -101,7 +104,10 @@ autopin:
   repo: third_party/PnLCalib
   kp_weights: models/pnlcalib/SV_kp
   line_weights: models/pnlcalib/SV_lines
-  sample_seconds: 2.0          # one candidate frame every 2 s
+  # One candidate frame every 4 s. Every 2 s gave the same minimap on the
+  # development clip (0.45 m mean both ways, 7 vs 14 re-anchor candidates)
+  # at twice the GPU time; lower it for clips where the tracker drifts more.
+  sample_seconds: 4.0
   input_wh: [960, 540]         # network input (PnLCalib default)
   kp_threshold: 0.3434         # PnLCalib inference.py defaults
   line_threshold: 0.7867
