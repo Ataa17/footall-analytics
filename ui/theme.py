@@ -233,6 +233,16 @@ video { display: block; background: var(--plate); }
 .stApp [data-testid="stButtonGroup"] button[role="radio"][aria-checked="true"] p { color: var(--plate) !important; }
 [data-testid="stWidgetLabel"] p { color: var(--bone-2) !important; font-family: "Work", sans-serif !important; }
 .rostergap { height: calc(var(--cell) * 2); }
+/* Pin the pitch */
+.pinstep { background: var(--plate); padding: calc(var(--cell) * 2) calc(var(--cell) * 3); margin-bottom: calc(var(--cell) * 2);
+  display: grid; grid-template-columns: 1fr auto; align-items: end; column-gap: calc(var(--cell) * 2); }
+.pinstep .muted { grid-column: 1; }
+.pinstep .stage-now { grid-column: 1; font-size: 1.35rem; line-height: 1.1; }
+.pincount { grid-column: 2; grid-row: 1 / span 2; font-family: "Board", sans-serif; font-weight: 800; font-size: 3.4rem; line-height: .85; color: var(--bone); }
+.pincount small { font-size: 1.1rem; color: var(--bone-3); font-weight: 700; }
+.pinlist { margin: calc(var(--cell) * 2) 0; }
+.pinlist span b { color: var(--bulb); font-family: "Board", sans-serif; margin-right: 4px; }
+iframe[title="streamlit_image_coordinates.streamlit_image_coordinates"] { display: block; }
 
 @media (max-width: 760px) {
   .block-container { padding: calc(var(--cell) * 2) calc(var(--cell) * 2) calc(var(--cell) * 8) !important; }

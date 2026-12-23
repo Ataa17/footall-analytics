@@ -25,11 +25,12 @@ os.chdir(ROOT)
 sys.path.insert(0, ROOT)
 
 from analyze import load_config, load_mapping, load_names, paths_for, run_pipeline  # noqa: E402
+from src.calib import load_anchor, save_anchor  # noqa: E402
 from src.rejoin import camera_pan  # noqa: E402
 from src.roster import make_thumbnails, roster_table  # noqa: E402
 from src.speed import compute_speeds, compute_speeds_approx  # noqa: E402
 from src.video import probe  # noqa: E402
-from ui import parts  # noqa: E402
+from ui import parts, pin  # noqa: E402
 from ui.theme import CSS  # noqa: E402
 
 st.set_page_config(page_title="Footall Analytics", page_icon=":material/sports_soccer:",
@@ -95,18 +96,17 @@ def view_upload() -> None:
             dst = os.path.join(UPLOAD_DIR, f"{stem}.mp4")
             with open(dst, "wb") as f:
                 f.write(clip.getbuffer())
-            go("processing", video=dst, redraw=False, error=None, start=0)
+            go("calibrate", video=dst, redraw=False, error=None, start=0, cal=None)
         sample = os.path.join(CFG["paths"]["data_dir"], "match.mp4")
         if os.path.exists(sample) and b2.button("Use the sample clip", use_container_width=True):
-            go("processing", video=sample, redraw=False, error=None, start=0)
+            go("calibrate", video=sample, redraw=False, error=None, start=0, cal=None)
     with right:
         st.html('<h3 class="rise" style="--d:2;margin-top:8px !important">What you get</h3>'
                 '<div class="measures rise" style="--d:3">'
                 + "".join(f"<span>{m}</span>" for m in
-                          ["Team circles", "Ball marker"]
-                          + (["Minimap"] if CFG["pitch"].get("enabled", True) else [])
-                          + ["Possession", "Passes", "Interceptions", "Tackles",
-                             "Player speed", "Your player names"])
+                          ["Team circles", "Ball marker", "Minimap",
+                           "Possession", "Passes", "Interceptions", "Tackles",
+                           "Player speed", "Your player names"])
                 + "</div>")
         done = analysed_clips()
         if done:
@@ -118,9 +118,111 @@ def view_upload() -> None:
                     go("results", video=v, start=0, error=None)
 
 
+# ------------------------------------------------------------ calibrate ----
+@st.cache_data(show_spinner=False)
+def default_frame(video: str, mtime: float) -> int:
+    from tools.calibrate import best_frame
+    return best_frame(video, CFG)
+
+
+def cal_state(video: str, info) -> dict:
+    """Clicks in progress: {frame, points, pending, last}. Starts from the
+    saved anchor if there is one, else the frame showing the most lines."""
+    if ss.get("cal") is None or ss.cal.get("video") != video:
+        saved = load_anchor(paths_for(video, CFG)["anchor"])
+        if saved:
+            ss.cal = {"video": video, "frame": saved["frame"], "points": saved["points"],
+                      "pending": None, "last": None}
+        else:
+            ss.cal = {"video": video, "frame": default_frame(video, os.path.getmtime(video)),
+                      "points": [], "pending": None, "last": None}
+    return ss.cal
+
+
+def view_calibrate() -> None:
+    from streamlit_image_coordinates import streamlit_image_coordinates as clickable
+    L, W = CFG["pitch"]["length"], CFG["pitch"]["width"]
+    info = probe(ss.video)
+    cal = cal_state(ss.video, info)
+    names = pin.landmark_names(L, W)
+    st.html(parts.topboard(1))
+
+    left, right = st.columns([7, 5], gap="large")
+    with left:
+        st.html('<h1 class="headline board-type rise" style="font-size:3.4rem">Pin the <em>pitch</em></h1>'
+                '<p class="lede rise" style="--d:1">Click a marking in the frame, then the same point '
+                'on the pitch. Four spread-out points are enough: penalty-box corners, or where the '
+                'halfway line meets the circle and the touchline. The minimap, real speeds and pass '
+                'distances all come from these clicks.</p>')
+        rgb = pin.read_frame(ss.video, cal["frame"])
+        shown = pin.frame_with_marks(rgb, cal["points"], cal["pending"], names)
+        click = clickable(shown, key=f"calimg_{cal['frame']}", width="stretch",
+                          image_format="JPEG", jpeg_quality=88, cursor="crosshair")
+        if click and click.get("unix_time") != cal["last"]:
+            cal["last"] = click.get("unix_time")
+            k = rgb.shape[1] / click["width"]
+            cal["pending"] = (round(click["x"] * k, 1), round(click["y"] * k, 1))
+            st.rerun()
+        sec = st.slider("Pick another moment (seconds)", 0.0, max(0.0, info.duration_s - 0.1),
+                        value=round(cal["frame"] / info.fps, 1), step=0.5,
+                        help="Choose a frame where several pitch markings are clearly visible.")
+        new_frame = int(round(sec * info.fps))
+        if abs(new_frame - cal["frame"]) >= 2:
+            ss.cal = {"video": ss.video, "frame": min(new_frame, info.n_frames - 1),
+                      "points": [], "pending": None, "last": None}
+            st.rerun()
+
+    with right:
+        n = len(cal["points"])
+        if cal["pending"] is None:
+            step = "Click a pitch marking in the frame"
+        else:
+            step = "Now click the same point on the pitch"
+        st.html(f'<div class="pinstep rise" style="--d:2"><span class="muted small">Step</span>'
+                f'<div class="stage-now">{parts.esc(step)}</div>'
+                f'<div class="pincount"><span class="flip">{n}</span>'
+                f'<small> {"points · ready" if n >= 4 else "/ 4 points"}</small></div></div>')
+        done = {p["landmark"] for p in cal["points"]}
+        dia = pin.diagram(L, W, done, armed=cal["pending"] is not None)
+        dclick = clickable(dia, key=f"caldia_{cal['frame']}_{n}", width="content", cursor="pointer")
+        if dclick and cal["pending"] is not None and dclick.get("unix_time") != cal.get("dlast"):
+            cal["dlast"] = dclick.get("unix_time")
+            s = pin.DIAGRAM_W / dclick["width"]
+            name = pin.nearest_landmark(L, W, dclick["x"] * s, dclick["y"] * s)
+            if name:
+                cal["points"] = [p for p in cal["points"] if p["landmark"] != name] + \
+                    [{"landmark": name, "x": cal["pending"][0], "y": cal["pending"][1]}]
+                cal["pending"] = None
+                st.rerun()
+        if cal["points"]:
+            st.html('<div class="measures pinlist">' + "".join(
+                f'<span><b>{names.index(p["landmark"]) + 1}</b> {parts.esc(pin.pretty(p["landmark"]))}</span>'
+                for p in cal["points"]) + "</div>")
+        c1, c2 = st.columns(2)
+        if c1.button("Undo last point", disabled=not (cal["points"] or cal["pending"]),
+                     use_container_width=True):
+            if cal["pending"] is not None:
+                cal["pending"] = None
+            else:
+                cal["points"] = cal["points"][:-1]
+            st.rerun()
+        if c2.button("Clear", disabled=not cal["points"], use_container_width=True):
+            cal["points"], cal["pending"] = [], None
+            st.rerun()
+        go_label = "Map the pitch & analyse" if n >= 4 else f"Place {4 - n} more point{'s' if 4 - n != 1 else ''}"
+        if st.button(go_label, type="primary", disabled=n < 4, use_container_width=True):
+            save_anchor(paths_for(ss.video, CFG)["anchor"], cal["frame"], cal["points"])
+            go("processing", redraw=False, cal=None)
+        if st.button("Skip: analyse without a minimap", use_container_width=True):
+            a = paths_for(ss.video, CFG)["anchor"]
+            if os.path.exists(a):
+                os.remove(a)
+            go("processing", redraw=False, cal=None)
+
+
 # ----------------------------------------------------------- processing ----
 def view_processing() -> None:
-    st.html(parts.topboard(1, live=True))
+    st.html(parts.topboard(2, live=True))
     left, right = st.columns([6, 6], gap="large")
     with left:
         st.html(parts.footballer_scene())
@@ -178,12 +280,15 @@ def view_results() -> None:
     else:
         speeds = compute_speeds_approx(tracks, camera_pan(tracks, info.n_frames), info.fps, CFG)
     names = load_names(p["names"], load_mapping(p["rejoin"]))
-    st.html(parts.topboard(2))
+    st.html(parts.topboard(3))
 
-    head_l, head_r = st.columns([8, 4], vertical_alignment="bottom")
+    head_l, head_m, head_r = st.columns([7, 2.5, 2.5], vertical_alignment="bottom")
     head_l.html(f'<h1 class="board-type rise" style="font-size:3.2rem;margin:0">{parts.esc(p["name"])}</h1>'
                 f'<div class="muted rise" style="--d:1">{stats["duration_s"]:.1f} s · {info.fps:.0f} fps · '
                 f'{teams.role.isin(["player", "goalkeeper"]).sum()} player IDs</div>')
+    if head_m.button("Re-pin the pitch", use_container_width=True,
+                     help="Click the pitch points again, then re-run the minimap and speeds."):
+        go("calibrate", cal=None)
     if head_r.button("Analyse another clip", use_container_width=True):
         go("upload", error=None)
 
@@ -209,10 +314,14 @@ def view_results() -> None:
                  f'<b>{sum(ctrl.values()):.1f} s</b>; loose or unseen for '
                  f'<b>{stats["loose_or_unknown_seconds"]:.1f} s</b>, which possession leaves out.</div>')
         if positions is None:
-            notes += ('<div class="note warn">The minimap is off: the pitch-landmark model missed its '
-                      'accuracy test (6.9 m average error against a 2 m target), so player dots would '
-                      'be drawn in the wrong place. Speeds marked <b>~</b> are estimated from each '
-                      "player's height on screen instead.</div>")
+            notes += ('<div class="note warn">No minimap: the pitch was not pinned for this clip. '
+                      'Speeds marked <b>~</b> are estimated from each player\'s height on screen. '
+                      'Use <b>Re-pin the pitch</b> to add the minimap and measured speeds.</div>')
+        elif os.path.exists(p["homography"]):
+            hv = pd.read_parquet(p["homography"], columns=["valid"]).valid
+            if (~hv).any():
+                notes += (f'<div class="note">The minimap hides its dots in {int((~hv).sum())} of '
+                          f'{len(hv)} frames, where the pitch lines could not be checked.</div>')
         if "player-height scale" in stats.get("distance_methods_used", []):
             notes += ('<div class="note">Pass distances were estimated from player heights where '
                       'the pitch was not calibrated.</div>')
@@ -264,7 +373,8 @@ def view_results() -> None:
         go("processing", redraw=True)
 
 
-VIEWS = {"upload": view_upload, "processing": view_processing, "results": view_results}
+VIEWS = {"upload": view_upload, "calibrate": view_calibrate,
+         "processing": view_processing, "results": view_results}
 # One root placeholder: switching views replaces the whole previous view at
 # once, instead of leaving its tail on screen (dimmed) while a long
 # processing run blocks the script.

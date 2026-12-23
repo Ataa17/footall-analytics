@@ -9,16 +9,17 @@ import html
 import math
 import os
 
-STEPS = ["Upload", "Process", "Explore"]
+STEPS = ["Upload", "Pin pitch", "Process", "Explore"]
 
 # Pipeline progress labels (analyze.run_pipeline) -> stage plates + weights.
+# Weights follow the measured stage times on the 34.5 s development clip.
 STAGES = [
-    ("Players", ["Spotting players and the ball"], 0.42),
-    ("Pitch", ["Finding the pitch lines"], 0.12),
-    ("Tracking", ["Following every player", "Following the ball", "Mapping the pitch"], 0.16),
-    ("Teams", ["Sorting out the teams"], 0.05),
-    ("Events", ["Counting passes and possession"], 0.05),
-    ("Drawing", ["Drawing the overlays"], 0.20),
+    ("Players", ["Spotting players and the ball", "Finding the pitch lines"], 0.33),
+    ("Tracking", ["Following every player", "Following the ball"], 0.20),
+    ("Pitch", ["Mapping the pitch"], 0.33),
+    ("Teams", ["Sorting out the teams"], 0.03),
+    ("Events", ["Counting passes and possession"], 0.01),
+    ("Drawing", ["Drawing the overlays"], 0.10),
 ]
 
 QUIPS = [
