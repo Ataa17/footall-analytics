@@ -53,7 +53,7 @@ is shown as unknown (ball, minimap) rather than guessed.
 - Speed and the minimap need the pitch-landmark model
   (`models/pitch_keypoints.pt`); without it they are unavailable and must be
   shown as unavailable, not zero.
-- Stats: possession %, passes, interceptions, tackles per team; events list
+- Stats: possession %, passes, interceptions per team; events list
   with times. Counts are measured, not hand-verified, unless the README says.
 - Player names are stored per clip in `outputs/<clip>/names.json`.
 - Version 1 scope in the plan excluded a web interface and player names; the

@@ -12,7 +12,7 @@ Version 1 is a command-line tool that processes one video file, then plays back 
 - **Command:** `python analyze.py match.mp4`
 - **Output:** `match_annotated.mp4` and `match_stats.json`
 - **On screen:** a team-coloured ellipse under each player, a ball marker, a minimap at the bottom, and a stats bar
-- **Stats:** possession %, passes and interceptions per team; tackles are detected separately so they don’t inflate interceptions
+- **Stats:** possession %, passes and interceptions per team; short take-overs by an opponent are not counted, so they don’t inflate interceptions
 - **Speed goal:** a 30-second clip finishes in 60 seconds or less on the RTX 2050. This is a target, not a measured figure.
 
 **Left out of version 1:** live streams, shirt numbers, player names, offside lines, replays and close-ups, and a web interface.
@@ -111,8 +111,7 @@ Every stat comes from one signal: which player controls the ball. The numbers be
 | Possession % | A team’s controlled time ÷ both teams’ controlled time; loose and unknown time is excluded |
 | Pass | Control moves to a teammate and the ball travels at least 3 m |
 | Interception | Control moves to an opponent after the ball travels at least 3 m |
-| Tackle | Control moves to an opponent and the ball travels less than 3 m |
-| No event | The ball goes out of play, a cut occurs, or the ball is missing for more than 1 s |
+| No event | Control moves to an opponent and the ball travels less than 3 m; the ball goes out of play, a cut occurs, or the ball is missing for more than 1 s |
 
 - **Measure control in the image, not on the minimap.** The homography assumes the ball is on the ground, so a ball in the air lands in the wrong place.
 - **Guard against ID swaps.** If control changes between two teammates and the ball travelled less than 3 m, count nothing.

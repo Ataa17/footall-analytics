@@ -6,7 +6,7 @@ RTX 2050, 4 GB, Windows).
 
 On the video: a team-coloured ellipse under every player with their ID (or
 the name you give them) and speed, a ball marker, and a live stats bar
-(possession, passes, interceptions, tackles). A web app lets you upload a
+(possession, passes, interceptions). A web app lets you upload a
 clip, watch it being processed, name players and re-draw.
 
 > **Status:** all six milestones of [`docs/PLAN.md`](docs/PLAN.md) have been
@@ -45,7 +45,7 @@ Three cached stages; each reruns only when its settings in
 | 2 · CPU | Ball path: one consistent chain through all candidates, short gaps filled, long gaps left *unknown* | `src/ball.py` |
 | 2 · CPU | Teams, goalkeepers, referees from torso colour (k-means, one vote per track) | `src/teams.py` |
 | 2 · CPU | Rejoining tracks broken by occlusion into one ID per player | `src/rejoin.py` |
-| 2 · CPU | Ball control, possession, passes, interceptions, tackles | `src/events.py` |
+| 2 · CPU | Ball control, possession, passes, interceptions | `src/events.py` |
 | 2 · CPU | Speed (metric with the pitch model; approximate from player height without it) | `src/speed.py` |
 | 3 | Overlays drawn on the original frames, encoded with NVENC | `src/render.py` |
 
@@ -64,7 +64,7 @@ from still frames by Claude Code, not by a person; treat those as estimates.
 | 2 Teams | ≥ 95% of tracks on the right team, no flicker | 63 / 65 = **96.9%** of tracks (2 stewards wrong); one label per track | Pass |
 | 3 Minimap | Known pitch points within 2 m on average, 20 frames | **6.9 m** mean on 20 points in 5 frames (Claude's labels) | **Fail**; minimap disabled |
 | 4 Ball | Ball correct in ≥ 80% of frames where visible | 15 / 19 = **79%** (Claude's labels); every drawn ball within 4.5 px, all 4 misses shown as *unknown* | Just short |
-| 5 Events | Compared with a hand count; precision and recall reported | Precision checked frame by frame on the first version (6 / 8, two duels counted as tackles; fixed). **Recall not measured: no hand count yet.** | Incomplete |
+| 5 Events | Compared with a hand count; precision and recall reported | Precision checked frame by frame on the first version (6 / 8, two duels wrongly counted as events; fixed). **Recall not measured: no hand count yet.** | Incomplete |
 | 6 Finish | 30 s clip in ≤ 60 s, or the README states the real figure | See *Speed* below | Real figure stated |
 
 ### Speed
