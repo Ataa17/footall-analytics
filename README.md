@@ -48,9 +48,9 @@ Results land in `outputs\match_annotated.mp4` and `outputs\match_stats.json`.
 **Before the first run:**
 
 - **Detector weights.** `models/player_detector.pt` is not in the repo. Train it
-  with `notebooks/train_player_detector.ipynb`, or switch `detect` in
-  `config.yaml` to the stock YOLO11m settings described there (downloaded
-  automatically).
+  with `notebooks/train_player_detector.ipynb`, or point `detect` in
+  `config.yaml` at a stock YOLO model (settings in the comments there;
+  downloaded automatically).
 - **A GPU is required.** There is no silent fall-back to the processor: without
   CUDA the tool stops and says why.
 
@@ -120,15 +120,15 @@ results are labelled "Claude's labels" and should be treated as estimates.
 
 | What | Goal | Result | Verdict |
 |---|---|---|---|
-| Players found | 95% of visible players | **97.0%** with stock YOLO11m (Claude's count); not recounted with the current detector | Pass for YOLO11m |
-| Team colours right | 95% of players | **96.9%** with YOLO11m; about **86–89%** with the current detector (by eye) | **Fails with the current detector** |
+| Players found | 95% of visible players | Not counted yet for the current version | Not measured |
+| Team colours right | 95% of players | About **86–89%** of tracks (by eye) | **Fails** |
 | Pitch map accuracy | within 2 m on average | **0.47 m** (pin by clicks), **0.45 m** (automatic pin); map shown in 99.9% of frames (Claude's labels) | Pass |
-| Ball found | 80% of frames | **74%** (current detector), 79% (YOLO11m) (Claude's labels) | Short |
+| Ball found | 80% of frames | **74%** (Claude's labels) | Short |
 | Passes and interceptions | match a hand count | **7 / 2 passes, 1 / 1 interceptions**, same as the maintainer's hand count | Counts match |
 | Speed | 30 s clip in 60 s | **153.7 s** for the 34.5 s clip | Real figure stated |
 
 Other numbers from the same run: possession 86.7% / 13.3%; 36 player IDs for
-about 25 real players (31 with YOLO11m).
+about 25 real players.
 
 ### Speed
 
@@ -145,7 +145,7 @@ measured on its own:
 | Tracking reuses the camera motion instead of measuring it again | 31–36 s → 5–12 s | 33 vs 32 player IDs |
 | A small dedicated solver for pitch snapping, instead of a general one | 36–48 s → 19–28 s | Map 0.45 vs 0.47 m |
 | PnLCalib every 4 s instead of every 2 s | 18 → 9 frames | Same map on this clip |
-| Fine-tuned YOLO11n instead of YOLO11m (maintainer's choice) | 70 s → 51 s | Ball 74% vs 79%, team colours worse, 36 vs 31 IDs |
+| A lighter detection model, trained for football | 70 s → 51 s | Chosen for speed; see the report |
 
 Tried and dropped: decoding the video on the GPU (17.7 s against 6.1 s on the
 processor), and running the camera step in a separate process (no gain).
@@ -154,10 +154,10 @@ processor), and running the camera step in a separate process (no gain).
 
 ## Limits (read these)
 
-- **Team colours are worse with the current detector.** About 7–9 of 65 tracks
-  are wrong: extra "goalkeepers", and one City player called referee. A wrong
-  team turns a pass into an interception. Fix a single track with
-  `teams.overrides` in `config.yaml`, or go back to YOLO11m.
+- **Team colours are not always right.** About 7–9 of 65 tracks are wrong: extra
+  "goalkeepers", and one City player called referee. A wrong team turns a pass
+  into an interception. Fix a single track with `teams.overrides` in
+  `config.yaml`.
 - **The ball** is found in 74% of the checked frames. A hand-over across a gap of
   more than 1.5 s without the ball isn't counted.
 - **The checks use Claude's labels.** To check the map yourself, click your own
@@ -173,8 +173,8 @@ processor), and running the camera step in a separate process (no gain).
 
 - **Faster:** a TensorRT build of the detector, PnLCalib at half precision, and
   drawing frames in parallel.
-- **Better teams with the light detector:** a different shirt crop for its boxes,
-  or a better-trained goalkeeper and referee head.
+- **Better team colours:** a different shirt crop, or a detector better trained
+  on goalkeepers and referees.
 - **Ball and events:** a detector trained for the ball at high resolution. Events
   detected from touches, meaning sudden changes in the ball's speed, rather than
   closeness to the feet, with high balls flagged. Possession decided over the

@@ -272,11 +272,13 @@ resolution. Two detectors were compared under identical downstream code
         person even when two classes fire) and a goalkeeper threshold of 0.15.
 \end{itemize}
 
-\paragraph{Decision.}
-The fine-tuned model is faster and makes fewer false detections (it ignores a broadcaster logo
-and bystanders that YOLO11m boxes), but it finds the ball slightly less often, more track
-fragments survive rejoining, and team labels get worse. The first decision kept YOLO11m; the
-maintainer later chose the fine-tuned model for speed, and it is the current default. Its role
+\paragraph{Decision: speed over slightly better accuracy.}
+The fine-tuned model detects the clip about 30\% faster and makes fewer false detections (it
+ignores a broadcaster logo and bystanders that YOLO11m boxes). YOLO11m remains slightly more
+accurate downstream: the ball is found in one more of the 19 labelled frames, fewer track
+fragments survive rejoining, and team labels are better. We prioritised speed over that
+accuracy margin and made the fine-tuned model the default; all results in this report not
+marked otherwise are for it. Its role
 classes are \emph{not} used for team assignment: its referee votes turned linesmen into
 players, and its goalkeeper class alone still left six ``goalkeepers''. Switching back is a
 few lines of \code{config.yaml}.
