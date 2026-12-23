@@ -13,7 +13,8 @@ being processed, name players and re-draw.
 > **Status:** all six milestones of [`docs/PLAN.md`](docs/PLAN.md) have been
 > worked through. The table below says which pass, which fall short, and
 > which rest on estimated labels. Nothing here is estimated unless it says so.
-> A full technical report is in [`docs/report/report.pdf`](docs/report/report.pdf).
+> A full technical report is in [`docs/report/report.pdf`](docs/report/report.pdf);
+> it describes the pipeline before the speed work and detector switch below.
 
 ## Quick start (Windows)
 
@@ -34,6 +35,11 @@ Command line, no UI:
 Requirements: an NVIDIA GPU with CUDA (there is no CPU fallback, by design),
 Python 3.12 (3.14 has no CUDA PyTorch wheels), and FFmpeg with NVENC
 (`winget install Gyan.FFmpeg`).
+
+The detector weights (`models/player_detector.pt`) are not in the repo. On a
+fresh clone, train them with `notebooks/train_player_detector.ipynb`, or
+switch `detect` in `config.yaml` to the stock YOLO11m settings given in its
+comments (downloaded automatically by Ultralytics).
 
 ## How it works
 
@@ -71,9 +77,9 @@ from still frames by Claude Code, not by a person; treat those as estimates.
 | 0 Setup | PyTorch sees the RTX 2050; no Claude line in commits | Yes; yes | Pass |
 | 1 Players | ≥ 95% of visible players circled, 20 frames | Stock YOLO11m: 326 / 336 = **97.0%** (Claude's count). **Not recounted with the fine-tuned detector now in use** | Pass for YOLO11m; unmeasured for the current detector |
 | 2 Teams | ≥ 95% of tracks on the right team, no flicker | Stock YOLO11m: 63 / 65 = **96.9%**. Current detector: about **7–9 of 65 tracks wrong (86–89%)** by eye on the team sheet: 6 "goalkeepers" instead of 2, a City player called referee, the Liverpool keeper called "other" | **Fails with the current detector** |
-| 3 Minimap | Known pitch points within 2 m on average | Current pipeline, your 4-click pin (frame 540): **0.47 m** mean, 1.75 m max, minimap valid in 99.9% of frames. Automatic pin (previous detector): 0.45 m. 15 points in 4 frames, Claude's labels | Pass on Claude's labels; **your own labels still to come** |
+| 3 Minimap | Known pitch points within 2 m on average | Current pipeline, the maintainer's 4-click pin (frame 540): **0.47 m** mean, 1.75 m max, minimap valid in 99.9% of frames. Automatic pin (previous detector): 0.45 m. 15 points in 4 frames, Claude's labels | Pass on Claude's labels; **labels marked by a person still to come** |
 | 4 Ball | Ball correct in ≥ 80% of frames where visible | Current detector: 14 / 19 = **74%**; stock YOLO11m: 15 / 19 = 79% (Claude's labels) | Short |
-| 5 Events | Compared with a hand count; precision and recall reported | Your hand count: passes 7 / 2, interceptions 1 / 1. Pipeline: **7 / 2 and 1 / 1**, with both detectors. The hand count has no times, so this compares totals per team, not event by event | Counts match; per-event precision/recall needs timed labels |
+| 5 Events | Compared with a hand count; precision and recall reported | Maintainer's hand count: passes 7 / 2, interceptions 1 / 1. Pipeline: **7 / 2 and 1 / 1**, with both detectors (after raising `events.max_ball_missing_seconds` from 1.0 to 1.5 s: the current detector loses the ball for 1.07 s during one interception). The hand count has no times, so this compares totals per team, not event by event | Counts match; per-event precision/recall needs timed labels |
 | 6 Finish | 30 s clip in ≤ 60 s, or the README states the real figure | See *Speed* below | Real figure stated |
 
 Current output on the clip (fine-tuned detector): possession 86.7% / 13.3%,
@@ -116,6 +122,13 @@ problems are too small for the GPU.
 
 ### Known limits (read these)
 
+- **Team labels are worse with the current detector** (about 86–89% of tracks
+  right, by eye, against 96.9% with stock YOLO11m): extra "goalkeepers", a
+  player called referee. A wrong team turns a pass into an interception. Fix
+  one track by hand with `teams.overrides` in `config.yaml`, or go back to
+  YOLO11m.
+- **The ball** is found in 74% of the checked frames (target 80%); hand-overs
+  across a ball gap longer than 1.5 s are not counted as events.
 - **Minimap test labels are Claude's.** To measure it properly, click your own:
   `tools\annotate_landmarks.py data\match.mp4`, then `tools\evaluate.py minimap data\match.mp4`
   (the frame the pitch was pinned on is excluded automatically).
