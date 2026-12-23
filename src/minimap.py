@@ -26,7 +26,13 @@ class Minimap:
         self.pad = m["margin_px"]
         w = int(round(self.L * self.scale)) + 2 * self.pad
         h = int(round(self.W * self.scale)) + 2 * self.pad
-        self.x0 = (frame_w - w) // 2
+        anchor = m.get("anchor", "centre")
+        if anchor == "left":
+            self.x0 = m["side_px"]
+        elif anchor == "right":
+            self.x0 = frame_w - w - m["side_px"]
+        else:
+            self.x0 = (frame_w - w) // 2
         self.y0 = frame_h - h - m["bottom_px"]
         self.size = (w, h)
         self.flip_x, self.flip_y = self._orientation(homs, frame_w, frame_h)
@@ -62,7 +68,8 @@ class Minimap:
         for line in pitch_lines(self.L, self.W):
             cv2.polylines(img, [self.to_px(line)], False, col, 1, cv2.LINE_AA)
         for s in spots(self.L, self.W):
-            cv2.circle(img, tuple(self.to_px(s)[0]), 2, col, -1, cv2.LINE_AA)
+            cv2.circle(img, tuple(self.to_px(s)[0]), self.m["spot_radius_px"],
+                       col, -1, cv2.LINE_AA)
         return img
 
     def draw(self, frame: np.ndarray, valid: bool, pos: pd.DataFrame | None,
@@ -73,7 +80,8 @@ class Minimap:
         cv2.addWeighted(self.static, op, roi, 1 - op, 0, dst=roi)
         if not valid:
             cv2.putText(roi, "calibration lost", (self.pad + 6, h // 2 + 6),
-                        cv2.FONT_HERSHEY_SIMPLEX, 0.6, (255, 255, 255), 1, cv2.LINE_AA)
+                        cv2.FONT_HERSHEY_SIMPLEX, self.m["text_scale"],
+                        (255, 255, 255), 1, cv2.LINE_AA)
             return
         if pos is None or pos.empty:
             return

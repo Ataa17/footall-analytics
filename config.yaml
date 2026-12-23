@@ -220,13 +220,17 @@ render:
     size_px: 9
     lift_px: 14                # gap between the ball and the marker tip
   minimap:
-    width_px: 460              # drawn pitch width; height follows 105 x 68
-    margin_px: 12
+    width_px: 300              # drawn pitch width; height follows 105 x 68
+    margin_px: 8
+    anchor: left               # left | centre | right (bottom of the frame)
+    side_px: 16                # gap to the frame's side edge (left/right anchors)
     bottom_px: 16              # gap between minimap and the frame's bottom edge
     background_bgr: [40, 90, 40]
     line_bgr: [235, 235, 235]
     opacity: 0.80
-    dot_radius_px: 6
+    dot_radius_px: 5
+    spot_radius_px: 1          # penalty and centre spots
+    text_scale: 0.45           # "calibration lost" label
   encoder: h264_nvenc
   nvenc_preset: p5        # p1 fastest .. p7 slowest/best
   nvenc_cq: 23            # constant quality (lower = better)
