@@ -27,13 +27,14 @@ $CoreDeps    = @(
     "scipy",
     "lap",
     "pillow",
-    "streamlit"
+    "streamlit",
+    "streamlit-image-coordinates"
 )
 # Packages to pin into requirements.txt after a successful install.
 $PinPackages = @(
     "torch", "torchvision",
     "ultralytics", "opencv-python", "numpy", "pandas",
-    "pyarrow", "pyyaml", "scipy", "lap", "pillow", "streamlit"
+    "pyarrow", "pyyaml", "scipy", "lap", "pillow", "streamlit", "streamlit-image-coordinates"
 )
 
 function Write-Step($msg) { Write-Host "`n=== $msg ===" -ForegroundColor Cyan }

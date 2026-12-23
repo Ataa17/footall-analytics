@@ -60,6 +60,8 @@ pitch:
   # 2 m); its keypoints were 40-600 px off with 0.97+ confidence, so the
   # validity checks cannot catch it. Per the plan, an unreliable minimap is
   # hidden rather than drawn wrong. Re-enable with a better landmark model.
+  # The minimap now comes from `calibration` below; this only switches the
+  # landmark model (stage 1) on or off.
   enabled: false
   model: models/pitch_keypoints.pt   # from notebooks/train_pitch_keypoints.ipynb
   imgsz: 640
@@ -76,6 +78,44 @@ pitch:
   max_gap_seconds: 1.0         # fill gaps up to this long; longer gaps hide the dots
   smooth_seconds: 0.4
   off_pitch_margin_m: 2.0      # feet further outside the lines than this = off pitch
+
+# --- Stage 2: pitch calibration from clicked points (CPU) ------------------
+# Replaces the landmark model above (which cannot place the pitch alone):
+# 4+ pitch points clicked on one frame, carried through the clip by camera
+# tracking and snapped onto the white lines. See src/camera.py, src/calib.py.
+# Pixel values are at full resolution; they are scaled to work_scale.
+calibration:
+  enabled: true
+  work_scale: 0.5              # camera motion and line masks at half resolution
+  camera:
+    max_features: 600
+    feature_quality: 0.01
+    feature_min_distance_px: 8
+    lk_window_px: 21
+    fb_max_px: 0.5             # forward-backward optical-flow check (work pixels)
+    ransac_px: 1.0
+    static_std: 4.0            # pixels this still over the clip = broadcast overlay
+    box_pad_px: 8              # mask around each detected player
+  lines:
+    tophat_px: 15              # line pixels: brighter than their surroundings at this scale
+    tophat_min: 35
+    max_saturation: 80         # white, not coloured
+    grass_close_px: 31         # lines count only inside the grass area
+    grass_hsv: {h_min: 35, h_max: 85, s_min: 50, v_min: 40}
+  tracking:
+    sample_step_m: 0.25        # pitch-line sample spacing
+    match_tol_px: 3            # a pitch-line point "matches" within this of a white pixel
+    snap_below: 0.90           # snap a frame onto the lines when its match drops below this
+    snap_taus_px: [20, 8, 4]   # coarse-to-fine snap reach
+    snap_retry_seconds: 0.2    # after a rejected snap, wait this long before the next try
+    max_solver_points: 600     # pitch-line points used by the snap solver
+    max_shift_px: 25           # a snap may move the visible lines this much (median) per frame
+    anchor_max_shift_px: 60    # ... and this much on the clicked frame (absorbs click error)
+    anchor_rounds: 4
+    verify_min_points: 150     # pitch-line points that must be visible to check a frame
+    verify_min: 0.70           # a checked frame passes at this share of matching points
+    max_unverified_seconds: 2.0  # camera tracking alone is trusted this long; then dots hide
+    smooth_seconds: 0.2
 
 # --- Stage 2: teams (CPU) --------------------------------------------------
 # Colour values are OpenCV 8-bit Lab: L 0..255, a and b centred on 128.

@@ -29,6 +29,8 @@ import pandas as pd
 import yaml
 
 from src.ball import run_ball
+from src.calib import load_anchor, run_calibration
+from src.camera import run_camera
 from src.detect import run_detection
 from src.events import run_events
 from src.pitch import run_homography, run_landmarks, run_positions
@@ -55,6 +57,9 @@ def paths_for(video: str, cfg: dict) -> dict[str, str]:
     p = {k: os.path.join(work, f"{k}.parquet") for k in
          ("detections", "tracks", "teams", "keypoints", "homography", "positions", "ball")}
     p.update(name=name, work=work, names=os.path.join(work, "names.json"),
+             camera=os.path.join(work, "camera.npz"),            # camera motion + line masks
+             anchor=os.path.join(work, "calib.json"),            # clicked pitch points
+             thumb=os.path.join(work, "calib_frame.jpg"),
              players=os.path.join(work, "players.parquet"),     # tracks, one ID per player
              roles=os.path.join(work, "roles.parquet"),         # team/role per player ID
              rejoin=os.path.join(work, "rejoin.json"),
@@ -132,8 +137,21 @@ def run_pipeline(video: str, cfg: dict, force: bool = False, stage: str = "all",
     say("Following the ball", 0.5)
     ball = run_ball(video, detections, cfg, p["ball"], p["detections"], force=force)
     timer.lap("ball")
-    say("Mapping the pitch", 0.8)
-    homs = run_homography(video, kps, cfg, p["homography"], p["keypoints"], force=force)
+    homs = None
+    if cfg["calibration"].get("enabled", True) and load_anchor(p["anchor"]) is not None:
+        say("Mapping the pitch", 0.0)
+        cam = run_camera(video, detections, cfg, p["camera"], p["detections"], force=force,
+                         progress=lambda f: say("Mapping the pitch", 0.8 * f))
+        timer.lap("camera")
+        say("Mapping the pitch", 0.8)
+        homs = run_calibration(video, cam, p["anchor"], info, cfg, p["homography"],
+                               p["camera"], force=force)
+    elif kps is not None:   # landmark model only (off by default: it failed its test)
+        say("Mapping the pitch", 0.5)
+        homs = run_homography(video, kps, cfg, p["homography"], p["keypoints"], force=force)
+    else:
+        print("[calib] no clicked pitch points - minimap off, speeds approximate. "
+              "Click 4 points in the app or run tools/calibrate.py.")
     positions = run_positions(tracks, homs, cfg)
     if positions is not None:
         # Rewrite only on change, so the teams cache stays valid.
