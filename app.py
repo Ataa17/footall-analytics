@@ -3,7 +3,7 @@
     streamlit run app.py
 
 Upload a clip -> watch it being processed -> explore the annotated video,
-the board (possession, passes, interceptions, tackles), and the players,
+the board (possession, passes, interceptions), and the players,
 whom you can name; names are drawn under each player's circle with their
 speed underneath.
 """
@@ -105,7 +105,7 @@ def view_upload() -> None:
                 '<div class="measures rise" style="--d:3">'
                 + "".join(f"<span>{m}</span>" for m in
                           ["Team circles", "Ball marker", "Minimap",
-                           "Possession", "Passes", "Interceptions", "Tackles",
+                           "Possession", "Passes", "Interceptions",
                            "Player speed", "Your player names"])
                 + "</div>")
         done = analysed_clips()
@@ -295,7 +295,8 @@ def view_results() -> None:
     vid, board = st.columns([7, 5], gap="large")
     with vid:
         st.video(p["video_out"], start_time=int(ss.start))
-        events = stats.get("events", [])
+        events = [e for e in stats.get("events", [])   # older stats files may hold tackles
+                  if e["type"] in ("pass", "interception")]
         if events:
             labels = []
             ss.ev_times = {}

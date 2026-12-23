@@ -20,7 +20,7 @@ OWN-WORLD: Board green ground (deep bottle green), black number plates with bone
 
 STORY: Drop a clip on the board; watch the operator slot each stage while a small footballer keeps you company; read the final board; put names on player plates and see them printed under the circles on the video.
 
-FIRST VIEWPORT: Top board strip with the product name and a three-plate step rail (Upload, Process, Explore), current plate lit. Upload: one wide clip slot centred, with the sample-clip shortcut beside it. Results: video left (16:9, the hero), board column right with possession plates and pass/interception/tackle counters; event chips under the video jump the playhead; roster plates (photo crop, ID, team band, speed, name field) below, filtered by team tabs; Save names & redraw is the primary action.
+FIRST VIEWPORT: Top board strip with the product name and a three-plate step rail (Upload, Process, Explore), current plate lit. Upload: one wide clip slot centred, with the sample-clip shortcut beside it. Results: video left (16:9, the hero), board column right with possession plates and pass/interception counters; event chips under the video jump the playhead; roster plates (photo crop, ID, team band, speed, name field) below, filtered by team tabs; Save names & redraw is the primary action.
 
 FORM: Grounded candidate 6 of 7 (stadium hand-operated scoreboard). seed:98a4334d52e33ca6.
 Raise from crouwel-grid-specimen: every plate sizes on one cell module and reflows by whole cells.

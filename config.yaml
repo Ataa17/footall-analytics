@@ -182,7 +182,7 @@ events:
   control_min_seconds: 0.20    # ...for at least this long = control
   control_gap_seconds: 0.10    # bridge dropouts this short inside a control spell
   contest_max_seconds: 0.40    # A -> B -> A with B this short = a duel A kept (no event)
-  pass_min_m: 3.0              # ball travel separating pass/interception from tackle
+  pass_min_m: 3.0              # min ball travel for a pass/interception; shorter = no event
   max_ball_missing_seconds: 1.0
   player_height_m: 1.8         # local scale when the minimap is unavailable
 

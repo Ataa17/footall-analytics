@@ -135,7 +135,7 @@ def eval_ball(video: str, cfg: dict, tol_px: float, target: float) -> int:
 
 
 def eval_events(video: str, cfg: dict, tol_s: float) -> int:
-    """Precision/recall of passes, interceptions and tackles against a hand
+    """Precision/recall of passes and interceptions against a hand
     count in data/<name>_events_gt.json:
         {"events": [{"time_s": 7.1, "type": "pass", "team": "Man City"}, ...]}
     A detection matches an unmatched hand-counted event of the same type and
@@ -144,15 +144,15 @@ def eval_events(video: str, cfg: dict, tol_s: float) -> int:
     gt_path = os.path.join(cfg["paths"]["data_dir"], f"{name}_events_gt.json")
     st_path = os.path.join(cfg["paths"]["output_dir"], f"{name}_stats.json")
     if not os.path.exists(gt_path):
-        print(f"No hand count at {gt_path}. Watch the clip and write each pass, "
-              "interception and tackle there as {\"events\": [{\"time_s\": .., "
+        print(f"No hand count at {gt_path}. Watch the clip and write each pass "
+              "and interception there as {\"events\": [{\"time_s\": .., "
               "\"type\": \"pass\", \"team\": \"Man City\"}]}.", file=sys.stderr)
         return 2
     with open(gt_path, "r", encoding="utf-8") as f:
         gt = json.load(f)["events"]
     with open(st_path, "r", encoding="utf-8") as f:
         det = json.load(f)["events"]
-    for kind in ("pass", "interception", "tackle"):
+    for kind in ("pass", "interception"):
         g = [e for e in gt if e["type"] == kind]
         d = [e for e in det if e["type"] == kind]
         used, tp = set(), 0
