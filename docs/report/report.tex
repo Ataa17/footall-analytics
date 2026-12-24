@@ -350,7 +350,7 @@ and all misses reported as unknown rather than drawn wrong. Tiled inference (to 
 ball at higher resolution) was tested and did not help, so it is off.
 
 % ---------------------------------------------------------------------------
-\section{Teams, goalkeepers and referees}
+\section{Teams, goalkeepers and referees}\label{sec:teams}
 
 Each track is sampled every 0.5\,s (at most 20 samples), skipping small or heavily overlapped
 boxes. From the torso crop (15--50\% of the height, central 50\% of the width) grass pixels are
@@ -574,6 +574,74 @@ FFmpeg's \code{h264\_nvenc} encoder (preset p5, constant quality 23): 26\,s for 
 app's player): rings and labels in team colours with ID and speed, the ball marker, the
 statistics bar so far, and the minimap in the bottom-left corner.}
 \label{fig:overlay}
+\end{figure}
+
+% ---------------------------------------------------------------------------
+\section{The web application}
+
+The Streamlit application wraps the same pipeline in four steps, shown in the bar at the top of
+every screen: upload, pin the pitch, process, explore. Its visual language is a stadium
+scoreboard (dark pitch green, bone-white and bulb-yellow type), and every animation is CSS, since
+Streamlit strips scripts. The screenshots below were taken from the running app on the
+development clip.
+
+\paragraph{Upload.} A clip is dropped in, or the sample clip is used; clips analysed before can
+be reopened directly (Figure~\ref{fig:ui-upload}).
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\linewidth]{../ui/1_upload.png}
+\caption{Upload screen.}
+\label{fig:ui-upload}
+\end{figure}
+
+\paragraph{Pin the pitch.} The pitch is pinned automatically by PnLCalib; clicking is optional.
+A click on a marking in the frame, then on the same point of the pitch diagram, places a point;
+four spread-out points override the automatic pin (Figure~\ref{fig:ui-pin}). The frame can be
+changed with the slider.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\linewidth]{../ui/2_pin_pitch.png}
+\caption{Pin-the-pitch screen with the four points used for the results in this report.}
+\label{fig:ui-pin}
+\end{figure}
+
+\paragraph{Processing.} A small animated set piece plays while a panel follows the pipeline
+stage by stage; the overall percentage is weighted by the measured stage times, and cached
+stages are skipped (Figure~\ref{fig:ui-processing}, a re-run where only the drawing stage was
+needed).
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\linewidth]{../ui/3_processing.png}
+\caption{Processing screen.}
+\label{fig:ui-processing}
+\end{figure}
+
+\paragraph{Explore.} The results page plays the annotated video next to the statistics board
+(possession, passes, interceptions), with the controlled and loose time, how the pitch was
+pinned and in how many frames the minimap hid its dots. Each event is a shortcut that jumps the
+video to it, and both the video and the statistics can be downloaded
+(Figure~\ref{fig:ui-results}). Below, every player ID has a card with a thumbnail, team, average
+and top speed and time on screen, and a name field (Figure~\ref{fig:ui-players}); names replace
+the IDs on the video after a re-render of about 26\,s, and two IDs given the same name become one
+player. The cards also make errors visible: in Figure~\ref{fig:ui-players}, card \#7 is labelled
+Man City but its thumbnail shows a Liverpool player, one of the team errors counted in
+Section~\ref{sec:teams}.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\linewidth]{../ui/4_results.png}
+\caption{Results: annotated video, statistics board and event shortcuts.}
+\label{fig:ui-results}
+\end{figure}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\linewidth]{../ui/5_players.png}
+\caption{Player cards, where IDs are named.}
+\label{fig:ui-players}
 \end{figure}
 
 % ---------------------------------------------------------------------------
