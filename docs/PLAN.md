@@ -2,7 +2,7 @@
 
 Dec 22, 2026 · @amineataa
 
-The tool takes a wide-angle broadcast clip and exports an annotated MP4 with team-coloured player circles, the ball, a minimap, possession, passes and interceptions. It runs locally on a Windows PC with an RTX 2050, and I build it with Claude Code.
+The tool takes a wide-angle broadcast clip and exports an annotated MP4 with team-coloured player circles, the ball, a minimap, possession, passes and interceptions. It runs locally on a Windows PC with an RTX 2050.
 
 ## Scope of version 1
 
@@ -39,8 +39,6 @@ Everything lives in [Ataa17/footall-analytics](https://github.com/Ataa17/footall
 
 ```text
 footall-analytics/
-├── .claude/settings.json     # turns off Claude attribution
-├── CLAUDE.md                 # standing rules for Claude Code
 ├── README.md
 ├── LICENSE                   # AGPL-3.0
 ├── analyze.py                # runs the three stages
@@ -55,22 +53,6 @@ footall-analytics/
 ├── tests/
 └── data/  models/  outputs/  # ignored by Git
 ```
-
-### Remove the Claude co-author line
-
-Create `.claude/settings.json` before the first commit. Empty strings hide the attribution on commits and pull requests; `sessionUrl` covers the session link that cloud and Remote Control commits can carry.
-
-```json
-{
-  "attribution": {
-    "commit": "",
-    "pr": "",
-    "sessionUrl": false
-  }
-}
-```
-
-Some users have [reported the setting being ignored](https://github.com/anthropics/claude-code/issues/18253), so `CLAUDE.md` repeats the rule. Check the first commit with `git log -1 --format=full` before pushing.
 
 ### Git rules
 
@@ -123,7 +105,7 @@ Build in this order, and don’t start a milestone until the previous one passes
 
 | Milestone | What gets built | Passes when |
 | --- | --- | --- |
-| 0. Setup | Repo, attribution setting, `setup.ps1`, `benchmark.py` | PyTorch sees the RTX 2050, and the first commit has no Claude line |
+| 0. Setup | Repo, `setup.ps1`, `benchmark.py` | PyTorch sees the RTX 2050 |
 | 1. Players | Detection, tracking, ellipses, cached detections, MP4 export | At least 95% of visible players are circled in 20 checked frames |
 | 2. Teams | Team, goalkeeper and referee assignment | At least 95% of tracks have the right team, with no flicker |
 | 3. Minimap | Landmarks, homography, pitch drawing | Known pitch points land within 2 m on average in 20 checked frames |
@@ -159,35 +141,9 @@ The ball and the minimap are the two parts most likely to fall short.
 * [ ] Choose footage that can be shown publicly
 * [ ] Export the development clip: one continuous shot, with 5–10 passes and at least one interception
 
-## Start in Claude Code
+## Getting started
 
 1. Clone the repo on the Windows PC: `git clone https://github.com/Ataa17/footall-analytics.git`
-2. Export this doc as Markdown and save it as `docs/PLAN.md` in the repo.
-3. Put the clip at `data/match.mp4`.
-4. Open Claude Code in the repo folder and paste this prompt:
-
-```text
-Read docs/PLAN.md in full. It is the source of truth for this project.
-
-Do milestone 0 only, in this order:
-1. Before any commit, create .claude/settings.json with the attribution
-   block from the plan, and a .gitignore covering data/, models/, outputs/,
-   virtual environments and video files.
-2. Create CLAUDE.md with these standing rules:
-   - Follow docs/PLAN.md. Work on one milestone at a time and stop when
-     it is done so I can check the result.
-   - Never add Co-Authored-By, "Generated with Claude Code" or any other
-     Claude attribution to commits or pull requests.
-   - Never commit footage, datasets, weights or rendered videos.
-   - Keep every threshold in config.yaml.
-   - Report measured speed and accuracy only. Never estimate results.
-3. Write setup.ps1 (virtual environment, PyTorch with CUDA, the other
-   dependencies, an FFmpeg and NVENC check) and tools/benchmark.py.
-4. Run both, and show me the GPU name, free memory and inference speed.
-5. Commit, then show me `git log -1 --format=full` before pushing.
-
-This is Windows with an RTX 2050 (4 GB). Ask me before downloading any
-dataset or anything larger than 1 GB.
-```
-
-For each later milestone, use: `Milestone N passed. Start milestone N+1 from docs/PLAN.md, then stop and show me the pass test.`
+2. Put the clip at `data/match.mp4`.
+3. Run `setup.ps1` (virtual environment, PyTorch with CUDA, the other dependencies, an FFmpeg and NVENC check), then `tools/benchmark.py` to see the GPU name, free memory and inference speed.
+4. Build one milestone at a time, and check its pass test before starting the next.

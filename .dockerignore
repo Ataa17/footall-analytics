@@ -1,21 +1,15 @@
-# Never bake footage, weights, third-party code or results into the image:
-# they are mounted at run time (docker-compose.yml).
-.git
-.venv
-.claude
-.impeccable
-data
-models
-outputs
-third_party
-notebooks
-docs
-*.pt
-*.pth
-*.onnx
-*.engine
-*.mp4
-*.mov
-*.mkv
+# Allow-list: only the code the app needs goes into the image. Footage,
+# weights, third-party code and results are mounted at run time
+# (docker-compose.yml) and never baked in.
+*
+!analyze.py
+!app.py
+!config.yaml
+!requirements.txt
+!LICENSE
+!src/
+!ui/
+!static/
+!tools/
+!.streamlit/
 **/__pycache__
-*.log

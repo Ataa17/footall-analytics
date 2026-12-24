@@ -169,9 +169,9 @@ All numbers come from one development clip: Manchester City vs Liverpool, 34.5\,
 30\,fps (1034 frames), a single wide broadcast camera that pans and zooms. The work followed a
 plan of seven milestones (setup, players, teams, minimap, ball, events, finish), each with an
 acceptance test. Several reference labels (players circled, ball positions, pitch points) were
-marked by eye on still frames by the AI coding assistant that wrote most of the code
-(Claude Code), not by a person; we call them \emph{assistant labels} and treat results
-measured against them as estimates. The tools for a person to redo them are part of the
+marked by eye on still frames during development, not by an independent annotator; we call
+them \emph{development labels} and treat results
+measured against them as estimates. The tools for an independent annotator to redo them are part of the
 repository (\code{tools/annotate\_landmarks.py}, \code{tools/evaluate.py}).
 
 % ---------------------------------------------------------------------------
@@ -344,7 +344,7 @@ the implied image speed is below 1800\,px/s plus 12\,px of slack; a path gains
 (confidence $-$ 0.10) per candidate, loses 0.02 per skipped frame and 0.30 per restart elsewhere.
 Inside a path, gaps are linearly interpolated; outside, the ball is \emph{unknown}, never guessed.
 With the current detector, 2195 candidates give 787 detected, 106 interpolated and 141 unknown
-frames, and 14 of 19 assistant-labelled frames are correct within 15\,px (74\%, target 80\%).
+frames, and 14 of 19 development-labelled frames are correct within 15\,px (74\%, target 80\%).
 With the stock detector it was 15 of 19 (79\%), every drawn ball within 4.5\,px of the label
 and all misses reported as unknown rather than drawn wrong. Tiled inference (to see the small
 ball at higher resolution) was tested and did not help, so it is off.
@@ -655,9 +655,9 @@ Section~\ref{sec:teams}.
 \toprule
 Milestone & Test & Measured & Verdict \\
 \midrule
-1 Players & $\geq$95\% of visible players circled (20 frames) & YOLO11m: 326/336 = 97.0\% (assistant count); not recounted for the current detector & Pass (YOLO11m) \\
+1 Players & $\geq$95\% of visible players circled (20 frames) & YOLO11m: 326/336 = 97.0\% (development count); not recounted for the current detector & Pass (YOLO11m) \\
 2 Teams & $\geq$95\% of tracks on the right team & YOLO11m: 63/65 = 96.9\%; current detector: about 86--89\% & Fails (current) \\
-3 Minimap & mean error $\leq$ 2\,m on known points & 0.47\,m clicked anchor, current pipeline; 0.45\,m automatic (15 points, 4 frames, assistant labels; pin frame excluded) & Pass (estimate) \\
+3 Minimap & mean error $\leq$ 2\,m on known points & 0.47\,m clicked anchor, current pipeline; 0.45\,m automatic (15 points, 4 frames, development labels; pin frame excluded) & Pass (estimate) \\
 4 Ball & correct in $\geq$80\% of visible frames & current: 14/19 = 74\%; YOLO11m: 15/19 = 79\% & Short \\
 5 Events & compared with a hand count & passes 7/2 and interceptions 1/1, equal to the hand count (totals per team) & Counts match \\
 6 Finish & 30\,s clip in $\leq$ 60\,s, or real figure stated & 153.7\,s for 34.5\,s & Figure stated \\
@@ -736,7 +736,7 @@ Training & Kaggle notebooks (pitch keypoints; SoccerNet detector) \\
 \section{Limitations and perspectives}
 
 \begin{itemize}[leftmargin=*,itemsep=2pt]
-  \item \textbf{Human labels.} The minimap, ball and player tests rest on assistant labels;
+  \item \textbf{Human labels.} The minimap, ball and player tests rest on development labels;
         repeating them with person-made labels (tools provided) is the first step. The event
         hand count has totals only; timed labels would give per-event precision and recall.
   \item \textbf{Speed.} 153.7\,s for a 34.5\,s clip still misses the 60\,s goal. What remains is

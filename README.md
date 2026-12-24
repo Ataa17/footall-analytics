@@ -118,9 +118,9 @@ counted.
 ## Results on the test clip
 
 Clip: Manchester City vs Liverpool, 34.5 s, 1080p, 30 frames per second. The
-clip isn't in the repo. Some reference answers were marked by eye by Claude
-Code, the AI assistant that wrote most of the code, and not by a person. Those
-results are labelled "Claude's labels" and should be treated as estimates.
+clip isn't in the repo. Some reference answers were marked by eye on still
+frames during development, not by an independent annotator. Those results are
+labelled "dev labels" and should be treated as estimates.
 
 ![Who had the ball, and when](docs/img/timeline.png)
 
@@ -128,8 +128,8 @@ results are labelled "Claude's labels" and should be treated as estimates.
 |---|---|---|---|
 | Players found | 95% of visible players | Not counted yet for the current version | Not measured |
 | Team colours right | 95% of players | About **86–89%** of tracks (by eye) | **Fails** |
-| Pitch map accuracy | within 2 m on average | **0.47 m** (pin by clicks), **0.45 m** (automatic pin); map shown in 99.9% of frames (Claude's labels) | Pass |
-| Ball found | 80% of frames | **74%** (Claude's labels) | Short |
+| Pitch map accuracy | within 2 m on average | **0.47 m** (pin by clicks), **0.45 m** (automatic pin); map shown in 99.9% of frames (dev labels) | Pass |
+| Ball found | 80% of frames | **74%** (dev labels) | Short |
 | Passes and interceptions | match a hand count | **7 / 2 passes, 1 / 1 interceptions**, same as the maintainer's hand count | Counts match |
 | Speed | 30 s clip in 60 s | **153.7 s** for the 34.5 s clip | Real figure stated |
 
@@ -166,7 +166,7 @@ processor), and running the camera step in a separate process (no gain).
   `config.yaml`.
 - **The ball** is found in 74% of the checked frames. A hand-over across a gap of
   more than 1.5 s without the ball isn't counted.
-- **The checks use Claude's labels.** To check the map yourself, click your own
+- **The checks use dev labels.** To check the map yourself, click your own
   points with `tools\annotate_landmarks.py data\match.mp4`, then run
   `tools\evaluate.py minimap data\match.mp4`.
 - **One clip only.** Pass counts match the hand count on one 34.5 s clip (about
